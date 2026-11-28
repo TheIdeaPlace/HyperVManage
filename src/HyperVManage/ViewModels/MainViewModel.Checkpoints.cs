@@ -93,6 +93,12 @@ public sealed partial class MainViewModel
     private string? _checkpointsVmId;
     private CancellationTokenSource? _checkpointRead;
 
+    /// <summary>The list says the VM's files can't be found, rather than showing its checkpoints.</summary>
+    private bool _checkpointsShowFilesMissing;
+
+    private static string FilesMissingNote(VmInfo vm) =>
+        $"Hyper-V can't find {vm.Name}'s files. If they're on a drive that's unplugged, plug it back in. If it still says Files not found, restarting the Hyper-V Virtual Machine Management service may bring it back.";
+
     /// <summary>Raised when rows arrive in a list that was empty, as they do a moment after
     /// moving to another VM, so the window can move focus from the list onto its selected row.</summary>
     public event Action? CheckpointsArrived;
@@ -117,7 +123,9 @@ public sealed partial class MainViewModel
             CheckpointsNote = "";
             return;
         }
-        if (_checkpointsVmId != vm.Id)
+        var filesMissing = !VmStates.HasFiles(vm.State);
+        // A new VM, or the files of this one just found again: the note said why the list was empty.
+        if (_checkpointsVmId != vm.Id || (_checkpointsShowFilesMissing && !filesMissing))
         {
             _checkpointsVmId = vm.Id;
             Checkpoints.Clear();
@@ -126,6 +134,19 @@ public sealed partial class MainViewModel
             CheckpointsNote = $"Reading {vm.Name}'s checkpoints.";
         }
         CheckpointsHeading = $"Checkpoints of {vm.Name}";
+        _checkpointsShowFilesMissing = filesMissing;
+        if (filesMissing)
+        {
+            // There's nothing to read them from; Hyper-V would only say the VM wasn't found.
+            var hadRows = Checkpoints.Count > 0;
+            CheckpointsNote = FilesMissingNote(vm);
+            Checkpoints.Clear();
+            SelectedCheckpoint = null;
+            SelectedCheckpoints = [];
+            // Someone on a row that just went is moved to the list, whose name now says why.
+            if (hadRows) CheckpointSelectionReplaced?.Invoke();
+            return;
+        }
         var read = _checkpointRead = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         try
         {
@@ -255,6 +276,7 @@ public sealed partial class MainViewModel
     internal string CheckpointActionUnavailable(IRelayCommand command)
     {
         if (Selected is not { } vm) return "No virtual machine is selected.";
+        if (!VmStates.HasFiles(vm.State)) return FilesMissingNote(vm);
         if (vm.IsBusy || !VmStates.IsSettled(vm.State)) return $"{vm.Name} is {vm.StateText.ToLowerInvariant()}. Wait for it to finish.";
         if (Checkpoints.Count == 0) return $"{vm.Name} has no checkpoints.";
         if (Chosen.Count == 0) return "No checkpoint is chosen.";

@@ -311,7 +311,8 @@ public partial class MainWindow : Window
             $"Only the name changes. {vm.Name} and what the checkpoint kept stay as they are.");
 
     private bool AskDelete(VmInfo vm, IReadOnlyList<string> disks) =>
-        ConfirmWindow.Ask(this, DeleteVmQuestion(vm, disks), "Delete virtual machine", warning: true);
+        ConfirmWindow.Ask(this, DeleteVmQuestion(vm, disks),
+            VmStates.HasFiles(vm.State) ? "Delete virtual machine" : "Remove virtual machine", warning: true);
 
     /// <summary>
     /// Only what will happen to this VM. A disk another VM turns out to rely on is kept, and the
@@ -320,6 +321,13 @@ public partial class MainWindow : Window
     /// </summary>
     internal static string DeleteVmQuestion(VmInfo vm, IReadOnlyList<string> disks)
     {
+        if (!VmStates.HasFiles(vm.State))
+            // Hyper-V deletes a VM's settings files when it can reach them, and it may not have
+            // noticed a drive that's just been plugged back in; so only the disks are promised.
+            return $"Remove {vm.Name} from Hyper-V?\n\nHyper-V can't find {vm.Name}'s files, so this removes its entry " +
+                "in Hyper-V. Hyper-V never deletes a VM's disks. If the drive it was on is plugged in again, Hyper-V may " +
+                $"delete {vm.Name}'s settings files on it, so unplug it first, or wait until {vm.Name} shows as usual and " +
+                "use Delete.\n\nThis can't be undone.";
         var what = disks.Count == 0
             ? "This permanently deletes the virtual machine and its checkpoints. It has no disk files."
             : $"This permanently deletes the virtual machine, its checkpoints, and {(disks.Count == 1 ? "this disk file" : "these disk files")}:\n"

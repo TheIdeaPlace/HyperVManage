@@ -16,7 +16,7 @@ public sealed partial class VmInfo : ObservableObject
 
     // Everything a column can show also changes the row's name, which is made of the columns.
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(AccessibleName))] private string _name = "";
-    [ObservableProperty] [NotifyPropertyChangedFor(nameof(AccessibleName), nameof(StateText))] private string _state = "Off";
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(AccessibleName), nameof(StateText), nameof(CheckpointsText))] private string _state = "Off";
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(AccessibleName), nameof(ProcessorsText))] private int _processorCount;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(AccessibleName), nameof(MemoryText))] private long _memoryStartupMB;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(AccessibleName), nameof(MemoryInUseText))] private long _memoryAssignedMB;
@@ -45,7 +45,8 @@ public sealed partial class VmInfo : ObservableObject
 
     public string DisksText => string.Join("; ", DiskPaths);
 
-    public string CheckpointsText => CheckpointCount switch
+    // Blank, not "No checkpoints", while the VM's files are missing: they can't be counted.
+    public string CheckpointsText => !VmStates.HasFiles(State) ? "" : CheckpointCount switch
     {
         0 => "No checkpoints",
         1 => "1 checkpoint",
@@ -121,8 +122,17 @@ public static class VmStates
         "Pausing" => "Pausing",
         "Resuming" => "Resuming",
         "Reset" => "Restarting",
+        FilesMissing => "Files not found",
         _ => state,
     };
+
+    /// <summary>Not a Hyper-V state: the VM is registered, but Hyper-V can't reach its files, as
+    /// when they're on a drive that's been unplugged. Nothing can be done to it until they're back,
+    /// so no other check here allows anything in it.</summary>
+    public const string FilesMissing = "FilesMissing";
+
+    /// <summary>Hyper-V can reach the VM's files, so it can be read and opened.</summary>
+    public static bool HasFiles(string s) => s != FilesMissing;
 
     public static bool CanStart(string s) => s is "Off" or "Saved";
     public static bool CanShutDown(string s) => s is "Running";

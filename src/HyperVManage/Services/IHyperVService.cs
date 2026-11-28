@@ -82,6 +82,10 @@ public interface IHyperVService
     Task<IReadOnlyList<string>> GetDiskPathsAsync(string vmId, CancellationToken ct = default);
     Task<DeleteResult> DeleteAsync(string vmId, CancellationToken ct = default);
 
+    /// <summary>Removes a VM whose files Hyper-V can't find from Hyper-V, touching no files: there
+    /// are none it can reach. Refused if its files have been found again, when Delete is the way.</summary>
+    Task RemoveMissingAsync(string vmId, CancellationToken ct = default);
+
     /// <summary>Creates an external switch on the adapter this PC uses for the internet and
     /// returns its name. This PC's connection drops for a few seconds while Windows does it.</summary>
     Task<string> CreateExternalSwitchAsync(CancellationToken ct = default);

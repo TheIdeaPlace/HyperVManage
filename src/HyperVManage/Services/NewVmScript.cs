@@ -198,7 +198,7 @@ public static class NewVmScript
             VhdExists = [bool](Test-Path -LiteralPath $vhd)
             Installer = $installer
             InstallerExists = [bool](Test-Path -LiteralPath $installer)
-            VmExists = [bool](Get-VM | Where-Object Name -eq $name)
+            VmExists = [bool](Get-VM -ErrorAction SilentlyContinue | Where-Object Name -eq $name)
             IsoWasMounted = [bool]($iso -and (Get-DiskImage -ImagePath $iso -ErrorAction SilentlyContinue).Attached)
             OwnFolder = $own
             OwnFolderExisted = [bool]($own -and (Test-Path -LiteralPath $own))
@@ -227,7 +227,7 @@ public static class NewVmScript
         # dismounted mustn't skip the rest.
         if ($iso) { try { Dismount-DiskImage -ImagePath $iso -ErrorAction Stop | Out-Null } catch { } }
         try { Dismount-VHD -Path $vhd -ErrorAction Stop } catch { }
-        if (Get-VM | Where-Object Name -eq $name) {
+        if (Get-VM -ErrorAction SilentlyContinue | Where-Object Name -eq $name) {
             "The virtual machine $name had already been created. Delete it from the list if you don't want it."
         } else {
             $removed = $false

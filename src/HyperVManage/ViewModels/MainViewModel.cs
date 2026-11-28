@@ -145,7 +145,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (e.PropertyName is nameof(VmInfo.State) or nameof(VmInfo.IsBusy) or nameof(VmInfo.IpAddresses) or nameof(VmInfo.CheckpointCount))
             RefreshCommandStates();
         // Taken or deleted elsewhere, as the ten-second read shows; or renamed.
-        if (e.PropertyName is nameof(VmInfo.CheckpointCount) or nameof(VmInfo.Name)) _ = LoadCheckpointsAsync();
+        // Or its files were found again, or lost: the list says why it's empty, or can now be read.
+        if (e.PropertyName is nameof(VmInfo.CheckpointCount) or nameof(VmInfo.Name)
+            || (e.PropertyName is nameof(VmInfo.State) && Selected is { } vm && VmStates.HasFiles(vm.State) == _checkpointsShowFilesMissing))
+            _ = LoadCheckpointsAsync();
     }
 
     private void RefreshCommandStates()
@@ -303,7 +306,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         try { _hyperV.OpenConsole(vm); StatusText = $"Opening the console for {vm.Name}."; }
         catch (Exception ex) { Fail(vm, "Couldn't open the console", ex); }
     }
-    private bool CanOpenConsole() => Selected is not null;
+    private bool CanOpenConsole() => Selected is { } vm && VmStates.HasFiles(vm.State);
 
     [RelayCommand(CanExecute = nameof(CanConnect))]
     private async Task SaveConnectionFile()
@@ -347,6 +350,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [RelayCommand(CanExecute = nameof(CanSettle))]
     private void Settings() => OpenSettings?.Invoke(Selected!);
     private bool CanSettle() => Can(VmStates.IsSettled);
+
+    /// <summary>A settled VM is deleted; one whose files are missing is removed from Hyper-V.</summary>
+    private bool CanDelete() => Can(s => VmStates.IsSettled(s) || !VmStates.HasFiles(s));
 
     [RelayCommand(CanExecute = nameof(CanSettle))]
     private Task Checkpoint()
@@ -434,10 +440,18 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     /// second machine with the same name.</summary>
     private bool CanClone() => Can(VmStates.CanClone);
 
-    [RelayCommand(CanExecute = nameof(CanSettle))]
+    [RelayCommand(CanExecute = nameof(CanDelete))]
     private async Task Delete()
     {
         var vm = Selected!;
+        if (!VmStates.HasFiles(vm.State))
+        {
+            // No disks to name or delete: only Hyper-V's entry for it goes.
+            if (ConfirmDelete?.Invoke(vm, []) != true) return;
+            await RunAsync(vm, $"Removing {vm.Name} from Hyper-V.", v => _hyperV.RemoveMissingAsync(v.Id),
+                v => $"{v.Name} is removed from Hyper-V. Hyper-V never deletes a VM's disks.");
+            return;
+        }
         IReadOnlyList<string> disks;
         try { disks = await _hyperV.GetDiskPathsAsync(vm.Id); }
         catch (Exception ex) { Fail(vm, $"Couldn't read {vm.Name}'s disks, so nothing was deleted", ex); return; }
