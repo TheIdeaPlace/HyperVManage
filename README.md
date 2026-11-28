@@ -95,7 +95,10 @@ It isn't called Hyper-V Manager because Windows already has a Hyper-V Manager.
     has its folder removed too, once nothing is left in it.
   - A VM kept on a drive that's been unplugged shows as **Files not found**, and nothing can be
     done to it until the drive is back. Delete on it offers to remove it from Hyper-V instead;
-    that removes only Hyper-V's entry for it, not its files, which are still on the drive.
+    that removes Hyper-V's entry for it. Hyper-V never deletes a VM's disks, but if the drive is
+    plugged in again it may delete the VM's settings files there, so unplug it first. If a VM still
+    shows Files not found after its drive is back, restarting the Hyper-V Virtual Machine Management
+    service may bring it back.
 - **Location**: New Windows Virtual Machine, New Ubuntu Virtual Machine and Clone have a Location
   box, with Choose Folder (Alt+F) beside it, for keeping the VM somewhere other than Hyper-V's
   own folders on the system drive: a folder on an external SSD, say. The VM gets a folder of its

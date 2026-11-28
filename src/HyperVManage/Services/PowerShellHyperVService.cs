@@ -51,7 +51,10 @@ public sealed class PowerShellHyperVService : IHyperVService
                     ForEach-Object { $realized[([string]$_.VirtualSystemIdentifier).ToLowerInvariant()] = $true }
                 $missing = @(Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_ComputerSystem |
                     Where-Object { $g = [guid]::Empty; [guid]::TryParse([string]$_.Name, [ref]$g) -and
-                        -not $seen.ContainsKey($g.ToString()) -and -not $realized.ContainsKey($g.ToString()) })
+                        -not $seen.ContainsKey($g.ToString()) -and -not $realized.ContainsKey($g.ToString()) -and
+                        # A VM whose files are gone can't be running (EnabledState 2); WSL's and
+                        # Sandbox's only exist while they are.
+                        [int]$_.EnabledState -ne 2 })
             } catch { throw $listErrors[0] }
             if (-not $missing.Count) { throw $listErrors[0] }
             $vms += @($missing | ForEach-Object {
@@ -477,20 +480,28 @@ public sealed class PowerShellHyperVService : IHyperVService
             $cs = Get-CimInstance -Namespace $ns -ClassName Msvm_ComputerSystem -Filter "Name='$id'"
             if (-not $cs) { throw 'Hyper-V no longer has that virtual machine.' }
             $name = $cs.ElementName
+            # 6, enabled but offline, is how Hyper-V shows a VM whose files are on a drive that's
+            # gone. Anything else, running above all, isn't one to remove this way.
+            if ([int]$cs.EnabledState -ne 6) { throw "Hyper-V doesn't show $name as a VM whose files are missing, so it wasn't removed." }
             $readable = Get-VM -Id $id -ErrorAction SilentlyContinue
             $settings = Get-CimInstance -Namespace $ns -ClassName Msvm_VirtualSystemSettingData -Filter "VirtualSystemIdentifier='$id' AND VirtualSystemType='Microsoft:Hyper-V:System:Realized'"
             if ($readable -or $settings) { throw "Hyper-V can find $name's files again, so it wasn't removed. Use Delete on it now." }
             $service = Get-CimInstance -Namespace $ns -ClassName Msvm_VirtualSystemManagementService
             $result = Invoke-CimMethod -InputObject $service -MethodName DestroySystem -Arguments @{ AffectedSystem = $cs }
             if ($result.ReturnValue -eq 4096) {
-                # Started as a job: wait for it to end. 2 to 4 are new, starting and running; 7 is done.
+                # Started as a job: wait for it to end. 2 to 6 are new, starting, running, suspended
+                # and shutting down; 7 is done. A job that's gone already leaves it to the list's
+                # next read to show whether the VM went.
                 $deadline = (Get-Date).AddMinutes(2)
                 do {
                     Start-Sleep -Milliseconds 250
                     $job = Get-CimInstance -Namespace $ns -ClassName Msvm_ConcreteJob -Filter "InstanceID='$($result.Job.InstanceID)'"
-                } while ($job -and $job.JobState -in 2, 3, 4 -and (Get-Date) -lt $deadline)
+                } while ($job -and $job.JobState -in 2, 3, 4, 5, 6 -and (Get-Date) -lt $deadline)
+                if ($job -and $job.JobState -in 2, 3, 4, 5, 6) {
+                    throw "Hyper-V is still removing $name. It may yet finish; the list will show when it has."
+                }
                 if ($job -and $job.JobState -ne 7) {
-                    throw $(if ($job.ErrorDescription) { [string]$job.ErrorDescription } else { "Hyper-V didn't finish removing $name." })
+                    throw $(if ($job.ErrorDescription) { [string]$job.ErrorDescription } else { "Hyper-V couldn't remove $name." })
                 }
             } elseif ($result.ReturnValue -ne 0) {
                 throw "Hyper-V couldn't remove $name (error $($result.ReturnValue))."

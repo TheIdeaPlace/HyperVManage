@@ -449,7 +449,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             // No disks to name or delete: only Hyper-V's entry for it goes.
             if (ConfirmDelete?.Invoke(vm, []) != true) return;
             await RunAsync(vm, $"Removing {vm.Name} from Hyper-V.", v => _hyperV.RemoveMissingAsync(v.Id),
-                v => $"{v.Name} is removed from Hyper-V. Its files weren't touched.");
+                v => $"{v.Name} is removed from Hyper-V. Hyper-V never deletes a VM's disks.");
             return;
         }
         IReadOnlyList<string> disks;

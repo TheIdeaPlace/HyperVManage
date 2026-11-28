@@ -15,6 +15,8 @@ public class VmFilesMissingTests
     private const string LostId = "265d9d8c-9151-4c81-805a-5213ce483801";
     /// <summary>A VM Get-VM never shows, as WSL's and Windows Sandbox's are: it has settings.</summary>
     private const string HiddenId = "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0";
+    /// <summary>One Get-VM never shows that may have no settings in WMI: it's running, as they only are.</summary>
+    private const string SandboxId = "1a2b3c4d-5e6f-7081-92a3-b4c5d6e7f809";
 
     /// <summary>Get-VM as Hyper-V runs it with a VM whose files are gone: one error, written the
     /// way the real cmdlet writes it (non-terminating), then the VMs it could read. WMI as this PC
@@ -42,9 +44,10 @@ public class VmFilesMissingTests
                 return
             }
             [pscustomobject]@{ Name = 'PC'; ElementName = 'PC' }
-            [pscustomobject]@{ Name = '{{GoodId.ToUpperInvariant()}}'; ElementName = 'ClaudeTesting' }
-            [pscustomobject]@{ Name = '{{HiddenId.ToUpperInvariant()}}'; ElementName = 'WSL' }
-            {{(lostVmRegistered ? $"[pscustomobject]@{{ Name = '{LostId.ToUpperInvariant()}'; ElementName = 'toybox' }}" : "")}}
+            [pscustomobject]@{ Name = '{{GoodId.ToUpperInvariant()}}'; ElementName = 'ClaudeTesting'; EnabledState = 2 }
+            [pscustomobject]@{ Name = '{{HiddenId.ToUpperInvariant()}}'; ElementName = 'WSL'; EnabledState = 2 }
+            [pscustomobject]@{ Name = '{{SandboxId.ToUpperInvariant()}}'; ElementName = 'Sandbox'; EnabledState = 2 }
+            {{(lostVmRegistered ? $"[pscustomobject]@{{ Name = '{LostId.ToUpperInvariant()}'; ElementName = 'toybox'; EnabledState = 6 }}" : "")}}
         }
 
         """;
@@ -58,7 +61,7 @@ public class VmFilesMissingTests
     public async Task AVmWhoseFilesAreGone_IsListedByName_AndTheOthersStillShow()
     {
         var vms = await List(Stubs(error: true, lostVmRegistered: true));
-        Assert.Equal(2, vms.Count);   // and not WSL's, which has settings Get-VM just doesn't show
+        Assert.Equal(2, vms.Count);   // not WSL's, which has settings Get-VM doesn't show, nor a running one with none
         Assert.Equal(GoodId, vms[0].Id);
         Assert.Equal("Running", vms[0].State);
         Assert.Equal(LostId, vms[1].Id);   // the same form as Get-VM's ids, so a refresh matches it
@@ -139,12 +142,12 @@ public class VmFilesMissingTests
         Assert.Contains(@"D:\Base\parent.vhdx=which a VM whose files can't be found may use", said);
     }
 
-    private static string RemoveStubs(bool readable, int returnValue = 0, int jobState = 7) => $$"""
+    private static string RemoveStubs(bool readable, int returnValue = 0, int jobState = 7, bool settings = false, int enabledState = 6) => $$"""
         function Get-CimInstance {
             param($Namespace, $ClassName, $Filter)
             switch ($ClassName) {
-                'Msvm_ComputerSystem' { if ($Filter -eq "Name='{{LostId.ToUpperInvariant()}}'") { [pscustomobject]@{ ElementName = 'toybox' } } }
-                'Msvm_VirtualSystemSettingData' { }
+                'Msvm_ComputerSystem' { if ($Filter -eq "Name='{{LostId.ToUpperInvariant()}}'") { [pscustomobject]@{ ElementName = 'toybox'; EnabledState = {{enabledState}} } } }
+                'Msvm_VirtualSystemSettingData' { {{(settings ? "[pscustomobject]@{ VirtualSystemIdentifier = 'x' }" : "")}} }
                 'Msvm_VirtualSystemManagementService' { [pscustomobject]@{ Name = 'vsms' } }
                 'Msvm_ConcreteJob' { [pscustomobject]@{ JobState = {{jobState}}; ErrorDescription = 'The job failed.' } }
             }
@@ -179,6 +182,15 @@ public class VmFilesMissingTests
         var ex = await Assert.ThrowsAsync<HyperVException>(() =>
             PowerShellRunner.RunAsync(RemoveStubs(readable: true) + PowerShellHyperVService.BuildRemoveMissingScript(LostId), Ct));
         Assert.Contains("Hyper-V can find toybox's files again, so it wasn't removed.", ex.Message);
+        // Settings back, though Get-VM can't read it yet: Hyper-V is loading it again.
+        ex = await Assert.ThrowsAsync<HyperVException>(() =>
+            PowerShellRunner.RunAsync(RemoveStubs(readable: false, settings: true) + PowerShellHyperVService.BuildRemoveMissingScript(LostId), Ct));
+        Assert.Contains("Hyper-V can find toybox's files again, so it wasn't removed.", ex.Message);
+        // Running: never one whose files are missing, and perhaps WSL's or Sandbox's.
+        ex = await Assert.ThrowsAsync<HyperVException>(() =>
+            PowerShellRunner.RunAsync(RemoveStubs(readable: false, enabledState: 2) + PowerShellHyperVService.BuildRemoveMissingScript(LostId), Ct));
+        Assert.Contains("doesn't show toybox as a VM whose files are missing", ex.Message);
+        Assert.DoesNotContain("called DestroySystem", ex.Message);
         Assert.Throws<FormatException>(() => PowerShellHyperVService.BuildRemoveMissingScript("x' OR 1=1"));
     }
 
@@ -211,10 +223,10 @@ public class VmFilesMissingTests
         Assert.True(vm.DeleteCommand.CanExecute(null));   // removes it from Hyper-V
         Assert.Contains("Files not found", vm.Selected!.AccessibleName);
         Assert.Equal("", vm.Selected.CheckpointsText);   // not "No checkpoints": they can't be counted
-        Assert.Equal("Hyper-V can't find toybox's files. If they're on a drive that's unplugged, plug it back in.",
+        Assert.Equal("Hyper-V can't find toybox's files. If they're on a drive that's unplugged, plug it back in. If it still says Files not found, restarting the Hyper-V Virtual Machine Management service may bring it back.",
             vm.CheckpointActionUnavailable(vm.DeleteCheckpointsCommand));
         Assert.Equal(0, service.CheckpointReads);
-        Assert.Equal("Checkpoints of toybox. Hyper-V can't find toybox's files. If they're on a drive that's unplugged, plug it back in.",
+        Assert.Equal("Checkpoints of toybox. Hyper-V can't find toybox's files. If they're on a drive that's unplugged, plug it back in. If it still says Files not found, restarting the Hyper-V Virtual Machine Management service may bring it back.",
             vm.CheckpointsListName);
 
         // The drive is plugged back in: the next read finds it, and its checkpoints are read.
@@ -241,11 +253,11 @@ public class VmFilesMissingTests
 
         await vm.DeleteCommand.ExecuteAsync(null);
 
-        Assert.StartsWith("Remove toybox from Hyper-V?\n\nHyper-V can't find toybox's files, so only its entry in Hyper-V is removed. Its files aren't deleted.", asked);
+        Assert.StartsWith("Remove toybox from Hyper-V?\n\nHyper-V can't find toybox's files, so this removes its entry in Hyper-V. Hyper-V never deletes a VM's disks. If the drive it was on is plugged in again", asked);
         Assert.Equal(0, service.DiskReads);   // nothing to read them from
         Assert.True(service.Removed);
         Assert.DoesNotContain(vm.Vms, v => v.Name == "toybox");
-        Assert.Equal(["Removing toybox from Hyper-V.", "toybox is removed from Hyper-V. Its files weren't touched."], said);
+        Assert.Equal(["Removing toybox from Hyper-V.", "toybox is removed from Hyper-V. Hyper-V never deletes a VM's disks."], said);
     }
 
     [Fact]
