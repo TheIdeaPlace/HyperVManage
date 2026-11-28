@@ -298,7 +298,7 @@ $rdpFile = Join-Path $desktop "$VMName.rdp"
 
 # --- Remove mode --------------------------------------------------------------
 if ($Remove) {
-    $vm = @(Get-VM | Where-Object Name -eq $VMName)
+    $vm = @(Get-VM -ErrorAction SilentlyContinue | Where-Object Name -eq $VMName)
     if ($vm.Count -gt 1) { throw "There are $($vm.Count) virtual machines named $VMName. Delete the one you mean in Hyper-V Manager." }
     $disks = @()
     $ips = @()
@@ -344,7 +344,7 @@ if ($Remove) {
     # A disk another VM relies on stays: one it has attached, or the parent of one of its
     # differencing disks. Deleting either would leave that VM unable to start.
     $inUse = @{}
-    foreach ($other in @(Get-VM | Where-Object { $_.Id -ne $vmId })) {
+    foreach ($other in @(Get-VM -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $vmId })) {
         foreach ($path in @(Get-VMHardDiskDrive -VM $other | Select-Object -ExpandProperty Path)) {
             $current = $path
             while ($current) {

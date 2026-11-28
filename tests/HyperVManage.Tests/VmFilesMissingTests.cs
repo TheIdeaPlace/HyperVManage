@@ -13,10 +13,14 @@ public class VmFilesMissingTests
 
     private const string GoodId = "373460f7-d2a3-4b9d-abac-f63a50ed6f2b";
     private const string LostId = "265d9d8c-9151-4c81-805a-5213ce483801";
+    /// <summary>A VM Get-VM never shows, as WSL's and Windows Sandbox's are: it has settings.</summary>
+    private const string HiddenId = "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0";
 
     /// <summary>Get-VM as Hyper-V runs it with a VM whose files are gone: one error, written the
-    /// way the real cmdlet writes it (non-terminating), then the VMs it could read.</summary>
-    private static string Stubs(bool error, bool lostVmRegistered, bool cimMayBeRead = true) => $$"""
+    /// way the real cmdlet writes it (non-terminating), then the VMs it could read. WMI as this PC
+    /// showed it: every VM in Msvm_ComputerSystem, named with its id in upper case, and settings
+    /// for each but the lost one.</summary>
+    private static string Stubs(bool error, bool lostVmRegistered, bool cimMayBeRead = true, bool cimFails = false) => $$"""
         function Get-VM {
             [CmdletBinding()] param()
             {{(error ? "Write-Error -Message 'Hyper-V encountered an error trying to access an object on computer ''PC'' because the object was not found.' -Category ObjectNotFound" : "")}}
@@ -29,10 +33,17 @@ public class VmFilesMissingTests
         }
         function Get-VMSnapshot { param($VM, $ErrorAction) }
         function Get-CimInstance {
-            param($Namespace, $ClassName)
+            param($Namespace, $ClassName, $Filter)
             {{(cimMayBeRead ? "" : "throw 'Get-CimInstance was called with no error to explain.'")}}
+            {{(cimFails ? "throw 'Access denied'" : "")}}
+            if ($ClassName -eq 'Msvm_VirtualSystemSettingData') {
+                [pscustomobject]@{ VirtualSystemIdentifier = '{{GoodId.ToUpperInvariant()}}' }
+                [pscustomobject]@{ VirtualSystemIdentifier = '{{HiddenId.ToUpperInvariant()}}' }
+                return
+            }
             [pscustomobject]@{ Name = 'PC'; ElementName = 'PC' }
             [pscustomobject]@{ Name = '{{GoodId.ToUpperInvariant()}}'; ElementName = 'ClaudeTesting' }
+            [pscustomobject]@{ Name = '{{HiddenId.ToUpperInvariant()}}'; ElementName = 'WSL' }
             {{(lostVmRegistered ? $"[pscustomobject]@{{ Name = '{LostId.ToUpperInvariant()}'; ElementName = 'toybox' }}" : "")}}
         }
 
@@ -47,7 +58,7 @@ public class VmFilesMissingTests
     public async Task AVmWhoseFilesAreGone_IsListedByName_AndTheOthersStillShow()
     {
         var vms = await List(Stubs(error: true, lostVmRegistered: true));
-        Assert.Equal(2, vms.Count);
+        Assert.Equal(2, vms.Count);   // and not WSL's, which has settings Get-VM just doesn't show
         Assert.Equal(GoodId, vms[0].Id);
         Assert.Equal("Running", vms[0].State);
         Assert.Equal(LostId, vms[1].Id);   // the same form as Get-VM's ids, so a refresh matches it
@@ -68,6 +79,107 @@ public class VmFilesMissingTests
     {
         var vms = await List(Stubs(error: false, lostVmRegistered: true, cimMayBeRead: false));
         Assert.Equal(GoodId, Assert.Single(vms).Id);
+    }
+
+    [Fact]
+    public async Task IfWmiCantBeReadEither_HyperVsOwnErrorIsShown()
+    {
+        var ex = await Assert.ThrowsAsync<HyperVException>(() => List(Stubs(error: true, lostVmRegistered: true, cimFails: true)));
+        Assert.Contains("object was not found", ex.Message);
+        Assert.DoesNotContain("Access denied", ex.Message);
+    }
+
+    /// <summary>Every script that walks all the VMs: with one VM's files missing, a bare Get-VM
+    /// throws under the runner's Stop, which made Delete fail halfway (after turning the VM off
+    /// and removing its checkpoints), and Clone and New VM fail outright.</summary>
+    [Fact]
+    public void EveryScriptThatListsAllVms_KeepsGoingPastOneWhoseFilesAreMissing()
+    {
+        var scripts = new Dictionary<string, string>
+        {
+            ["list"] = PowerShellHyperVService.ListScript,
+            ["clone"] = PowerShellHyperVService.BuildCloneScript(GoodId, "Copy"),
+            ["delete"] = PowerShellHyperVService.BuildDeleteScript(GoodId),
+            ["new VM precheck"] = NewVmScript.BuildPrecheckScript("Lab", "", @"D:\Hyper-V"),
+            ["new VM cleanup"] = NewVmScript.BuildCleanupScript("Lab", "", @"D:\Lab.vhdx", ownFolder: @"D:\Lab"),
+            ["New-HyperVRdpVM.ps1"] = NewVmScript.ScriptText(),
+        };
+        var checkedCalls = 0;
+        foreach (var (what, script) in scripts)
+        {
+            var code = string.Join("\n", script.Split('\n').Where(l => !l.TrimStart().StartsWith('#')));
+            foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(code, @"Get-VM(?![-\w])(?! -Id\b)(?! -Name\b)[^\r\n|)]*"))
+            {
+                Assert.True(m.Value.Contains("-ErrorAction SilentlyContinue"), $"{what}: {m.Value}");
+                checkedCalls++;
+            }
+        }
+        Assert.True(checkedCalls >= 7, $"Only {checkedCalls} calls were found; the pattern no longer finds them.");
+    }
+
+    [Fact]
+    public async Task Delete_WithAVmWhoseFilesAreMissing_KeepsTheDiskItsDisksAreBasedOn()
+    {
+        var script = PowerShellHyperVService.BuildDeleteScript(GoodId);
+        var start = script.IndexOf("$inUse = @{}", StringComparison.Ordinal);
+        var end = script.IndexOf("$deleted = @()", StringComparison.Ordinal);
+        Assert.True(start >= 0 && end > start, "The delete script's in-use check wasn't found.");
+        var said = await UbuntuBuildTests.RunPsForTests($$"""
+            $ErrorActionPreference = 'Stop'
+            function Get-VM { [CmdletBinding()] param() Write-Error 'The object was not found.' -Category ObjectNotFound }
+            function Get-VMHardDiskDrive { param($VM) [pscustomobject]@{ Path = 'D:\Lab\child.vhdx' } }
+            function Get-VHD { param($Path, $ErrorAction) }
+            $vm = [pscustomobject]@{ Id = 'me' }
+            $disks = @('D:\Lab\child.vhdx', 'D:\Base\parent.vhdx')
+            {{script[start..end]}}
+            $disks | ForEach-Object { "$_=$($inUse[$_.ToLowerInvariant()])" }
+
+            """);
+        Assert.Contains(@"D:\Lab\child.vhdx=" + "\r\n", said);   // its own: deleted as before
+        Assert.Contains(@"D:\Base\parent.vhdx=which a VM whose files can't be found may use", said);
+    }
+
+    private static string RemoveStubs(bool readable, int returnValue = 0, int jobState = 7) => $$"""
+        function Get-CimInstance {
+            param($Namespace, $ClassName, $Filter)
+            switch ($ClassName) {
+                'Msvm_ComputerSystem' { if ($Filter -eq "Name='{{LostId.ToUpperInvariant()}}'") { [pscustomobject]@{ ElementName = 'toybox' } } }
+                'Msvm_VirtualSystemSettingData' { }
+                'Msvm_VirtualSystemManagementService' { [pscustomobject]@{ Name = 'vsms' } }
+                'Msvm_ConcreteJob' { [pscustomobject]@{ JobState = {{jobState}}; ErrorDescription = 'The job failed.' } }
+            }
+        }
+        function Get-VM { [CmdletBinding()] param($Id) {{(readable ? "[pscustomobject]@{ Name = 'toybox' }" : "Write-Error 'The object was not found.' -Category ObjectNotFound")}} }
+        function Invoke-CimMethod {
+            param($InputObject, $MethodName, $Arguments)
+            [Console]::Out.WriteLine("called $MethodName on $($Arguments.AffectedSystem.ElementName)")
+            [pscustomobject]@{ ReturnValue = {{returnValue}}; Job = [pscustomobject]@{ InstanceID = 'job-1' } }
+        }
+
+        """;
+
+    [Fact]
+    public async Task RemoveMissing_DestroysOnlyHyperVsEntry()
+    {
+        var said = await PowerShellRunner.RunAsync(RemoveStubs(readable: false) + PowerShellHyperVService.BuildRemoveMissingScript(LostId), Ct);
+        Assert.Contains("called DestroySystem on toybox", said);
+        // Started as a job that finishes: fine. One that fails: its own words.
+        await PowerShellRunner.RunAsync(RemoveStubs(readable: false, returnValue: 4096) + PowerShellHyperVService.BuildRemoveMissingScript(LostId), Ct);
+        var failed = await Assert.ThrowsAsync<HyperVException>(() =>
+            PowerShellRunner.RunAsync(RemoveStubs(readable: false, returnValue: 4096, jobState: 10) + PowerShellHyperVService.BuildRemoveMissingScript(LostId), Ct));
+        Assert.Contains("The job failed.", failed.Message);
+        var refused = await Assert.ThrowsAsync<HyperVException>(() =>
+            PowerShellRunner.RunAsync(RemoveStubs(readable: false, returnValue: 32775) + PowerShellHyperVService.BuildRemoveMissingScript(LostId), Ct));
+        Assert.Contains("couldn't remove toybox (error 32775)", refused.Message);
+    }
+
+    [Fact]
+    public async Task RemoveMissing_IsRefused_OnceItsFilesAreBack()
+    {
+        var ex = await Assert.ThrowsAsync<HyperVException>(() =>
+            PowerShellRunner.RunAsync(RemoveStubs(readable: true) + PowerShellHyperVService.BuildRemoveMissingScript(LostId), Ct));
+        Assert.Contains("Hyper-V can find toybox's files again, so it wasn't removed.", ex.Message);
+        Assert.Throws<FormatException>(() => PowerShellHyperVService.BuildRemoveMissingScript("x' OR 1=1"));
     }
 
     [Fact]
@@ -94,9 +206,13 @@ public class VmFilesMissingTests
         foreach (var c in new CommunityToolkit.Mvvm.Input.IRelayCommand[] { vm.StartCommand, vm.ShutDownCommand, vm.TurnOffCommand,
                      vm.SaveCommand, vm.PauseCommand, vm.ResumeCommand, vm.RestartCommand, vm.ConnectCommand, vm.OpenConsoleCommand,
                      vm.SaveConnectionFileCommand, vm.ScreenshotCommand, vm.SettingsCommand, vm.CheckpointCommand,
-                     vm.ApplyCheckpointCommand, vm.CloneCommand, vm.DeleteCommand })
+                     vm.ApplyCheckpointCommand, vm.CloneCommand })
             Assert.False(c.CanExecute(null));
+        Assert.True(vm.DeleteCommand.CanExecute(null));   // removes it from Hyper-V
         Assert.Contains("Files not found", vm.Selected!.AccessibleName);
+        Assert.Equal("", vm.Selected.CheckpointsText);   // not "No checkpoints": they can't be counted
+        Assert.Equal("Hyper-V can't find toybox's files. If they're on a drive that's unplugged, plug it back in.",
+            vm.CheckpointActionUnavailable(vm.DeleteCheckpointsCommand));
         Assert.Equal(0, service.CheckpointReads);
         Assert.Equal("Checkpoints of toybox. Hyper-V can't find toybox's files. If they're on a drive that's unplugged, plug it back in.",
             vm.CheckpointsListName);
@@ -108,6 +224,41 @@ public class VmFilesMissingTests
         Assert.True(vm.StartCommand.CanExecute(null));
         await WaitFor(() => service.CheckpointReads > 0 && vm.CheckpointsNote.Length > 0);
         Assert.Equal("toybox has no checkpoints. Ctrl+K makes one.", vm.CheckpointsNote);
+        Assert.Equal("No checkpoints", vm.Selected.CheckpointsText);
+    }
+
+    [Fact]
+    public async Task Delete_OnIt_AsksToRemoveItFromHyperV_AndTouchesNoFiles()
+    {
+        var service = new LostDrive();
+        var vm = new MainViewModel(service);
+        await vm.RefreshAsync();
+        vm.Selected = vm.Vms.Single(v => v.Name == "toybox");
+        string? asked = null;
+        vm.ConfirmDelete = (v, disks) => { Assert.Empty(disks); asked = Views.MainWindow.DeleteVmQuestion(v, disks); return true; };
+        var said = new List<string>();
+        vm.Announce += said.Add;
+
+        await vm.DeleteCommand.ExecuteAsync(null);
+
+        Assert.StartsWith("Remove toybox from Hyper-V?\n\nHyper-V can't find toybox's files, so only its entry in Hyper-V is removed. Its files aren't deleted.", asked);
+        Assert.Equal(0, service.DiskReads);   // nothing to read them from
+        Assert.True(service.Removed);
+        Assert.DoesNotContain(vm.Vms, v => v.Name == "toybox");
+        Assert.Equal(["Removing toybox from Hyper-V.", "toybox is removed from Hyper-V. Its files weren't touched."], said);
+    }
+
+    [Fact]
+    public async Task Delete_OnIt_SaidNo_RemovesNothing()
+    {
+        var service = new LostDrive();
+        var vm = new MainViewModel(service);
+        await vm.RefreshAsync();
+        vm.Selected = vm.Vms.Single(v => v.Name == "toybox");
+        vm.ConfirmDelete = (_, _) => false;
+        await vm.DeleteCommand.ExecuteAsync(null);
+        Assert.False(service.Removed);
+        Assert.Contains(vm.Vms, v => v.Name == "toybox");
     }
 
     private static async Task WaitFor(Func<bool> condition)
@@ -122,11 +273,13 @@ public class VmFilesMissingTests
         private readonly DemoHyperVService _demo = new() { Delay = TimeSpan.Zero };
         public bool Lost { get; set; } = true;
         public int CheckpointReads { get; private set; }
+        public int DiskReads { get; private set; }
+        public bool Removed { get; private set; }
 
         public async Task<IReadOnlyList<VmInfo>> GetVmsAsync(CancellationToken ct = default)
         {
             var list = (await _demo.GetVmsAsync(ct)).ToList();
-            list.Add(Lost ? new VmInfo(LostId) { Name = "toybox", State = VmStates.FilesMissing }
+            if (!Removed) list.Add(Lost ? new VmInfo(LostId) { Name = "toybox", State = VmStates.FilesMissing }
                           : new VmInfo(LostId) { Name = "toybox", State = "Off", ProcessorCount = 2, MemoryStartupMB = 4096 });
             return list;
         }
@@ -147,8 +300,14 @@ public class VmFilesMissingTests
         public Task DeleteCheckpointsAsync(string vmId, IReadOnlyList<string> checkpointIds, bool includeLater, CancellationToken ct = default) => _demo.DeleteCheckpointsAsync(vmId, checkpointIds, includeLater, ct);
         public Task RenameCheckpointAsync(string vmId, string checkpointId, string newName, CancellationToken ct = default) => _demo.RenameCheckpointAsync(vmId, checkpointId, newName, ct);
         public Task CloneAsync(string vmId, string newName, string? location = null, CancellationToken ct = default) => _demo.CloneAsync(vmId, newName, location, ct);
-        public Task<IReadOnlyList<string>> GetDiskPathsAsync(string vmId, CancellationToken ct = default) => _demo.GetDiskPathsAsync(vmId, ct);
+        public Task<IReadOnlyList<string>> GetDiskPathsAsync(string vmId, CancellationToken ct = default) { DiskReads++; return _demo.GetDiskPathsAsync(vmId, ct); }
         public Task<DeleteResult> DeleteAsync(string vmId, CancellationToken ct = default) => _demo.DeleteAsync(vmId, ct);
+        public Task RemoveMissingAsync(string vmId, CancellationToken ct = default)
+        {
+            Assert.Equal(LostId, vmId);
+            Removed = true;
+            return Task.CompletedTask;
+        }
         public Task<string> CreateExternalSwitchAsync(CancellationToken ct = default) => _demo.CreateExternalSwitchAsync(ct);
         public Task<ScreenPicture> TakeScreenshotAsync(string vmId, CancellationToken ct = default) => _demo.TakeScreenshotAsync(vmId, ct);
         public Task<SessionScreenshot> TakeSessionScreenshotAsync(string vmId, GuestCredential credential, CancellationToken ct = default) => _demo.TakeSessionScreenshotAsync(vmId, credential, ct);

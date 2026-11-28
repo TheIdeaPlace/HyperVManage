@@ -250,6 +250,17 @@ public sealed class DemoHyperVService : IHyperVService
         return new DeleteResult(disks, [], []);
     }
 
+    public async Task RemoveMissingAsync(string vmId, CancellationToken ct = default)
+    {
+        await Task.Delay(Delay, ct);
+        lock (_gate)
+        {
+            var vm = Find(vmId);
+            if (VmStates.HasFiles(vm.State)) throw new HyperVException($"Hyper-V can find {vm.Name}'s files again, so it wasn't removed. Use Delete on it now.");
+            _vms.Remove(vm);
+        }
+    }
+
     // Demo mode never reaches a real VM, even one whose name matches a demo VM.
     public Task ConnectAsync(VmInfo vm, CancellationToken ct = default) =>
         throw new HyperVException("This is the demo, so there's no real VM to connect to.");

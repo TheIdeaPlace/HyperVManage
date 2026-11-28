@@ -16,7 +16,7 @@ public sealed partial class VmInfo : ObservableObject
 
     // Everything a column can show also changes the row's name, which is made of the columns.
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(AccessibleName))] private string _name = "";
-    [ObservableProperty] [NotifyPropertyChangedFor(nameof(AccessibleName), nameof(StateText))] private string _state = "Off";
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(AccessibleName), nameof(StateText), nameof(CheckpointsText))] private string _state = "Off";
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(AccessibleName), nameof(ProcessorsText))] private int _processorCount;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(AccessibleName), nameof(MemoryText))] private long _memoryStartupMB;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(AccessibleName), nameof(MemoryInUseText))] private long _memoryAssignedMB;
@@ -45,7 +45,8 @@ public sealed partial class VmInfo : ObservableObject
 
     public string DisksText => string.Join("; ", DiskPaths);
 
-    public string CheckpointsText => CheckpointCount switch
+    // Blank, not "No checkpoints", while the VM's files are missing: they can't be counted.
+    public string CheckpointsText => !VmStates.HasFiles(State) ? "" : CheckpointCount switch
     {
         0 => "No checkpoints",
         1 => "1 checkpoint",

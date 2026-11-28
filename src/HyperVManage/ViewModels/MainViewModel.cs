@@ -351,6 +351,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private void Settings() => OpenSettings?.Invoke(Selected!);
     private bool CanSettle() => Can(VmStates.IsSettled);
 
+    /// <summary>A settled VM is deleted; one whose files are missing is removed from Hyper-V.</summary>
+    private bool CanDelete() => Can(s => VmStates.IsSettled(s) || !VmStates.HasFiles(s));
+
     [RelayCommand(CanExecute = nameof(CanSettle))]
     private Task Checkpoint()
     {
@@ -437,10 +440,18 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     /// second machine with the same name.</summary>
     private bool CanClone() => Can(VmStates.CanClone);
 
-    [RelayCommand(CanExecute = nameof(CanSettle))]
+    [RelayCommand(CanExecute = nameof(CanDelete))]
     private async Task Delete()
     {
         var vm = Selected!;
+        if (!VmStates.HasFiles(vm.State))
+        {
+            // No disks to name or delete: only Hyper-V's entry for it goes.
+            if (ConfirmDelete?.Invoke(vm, []) != true) return;
+            await RunAsync(vm, $"Removing {vm.Name} from Hyper-V.", v => _hyperV.RemoveMissingAsync(v.Id),
+                v => $"{v.Name} is removed from Hyper-V. Its files weren't touched.");
+            return;
+        }
         IReadOnlyList<string> disks;
         try { disks = await _hyperV.GetDiskPathsAsync(vm.Id); }
         catch (Exception ex) { Fail(vm, $"Couldn't read {vm.Name}'s disks, so nothing was deleted", ex); return; }

@@ -673,6 +673,7 @@ public class LinuxScreenshotTests
         public Task CloneAsync(string vmId, string newName, string? location = null, CancellationToken ct = default) => _demo.CloneAsync(vmId, newName, location, ct);
         public Task<IReadOnlyList<string>> GetDiskPathsAsync(string vmId, CancellationToken ct = default) => _demo.GetDiskPathsAsync(vmId, ct);
         public Task<DeleteResult> DeleteAsync(string vmId, CancellationToken ct = default) => _demo.DeleteAsync(vmId, ct);
+        public Task RemoveMissingAsync(string vmId, CancellationToken ct = default) => _demo.RemoveMissingAsync(vmId, ct);
         public Task<string> CreateExternalSwitchAsync(CancellationToken ct = default) => _demo.CreateExternalSwitchAsync(ct);
         public Task ConnectAsync(VmInfo vm, CancellationToken ct = default) => _demo.ConnectAsync(vm, ct);
         public void OpenConsole(VmInfo vm) => _demo.OpenConsole(vm);

@@ -42,9 +42,17 @@ public sealed class PowerShellHyperVService : IHyperVService
             $seen = @{}
             foreach ($v in $found) { $seen[$v.Id.ToString()] = $true }
             # Every VM's Msvm_ComputerSystem is named with its id; the host's is named with the
-            # computer's name, so isn't a guid.
-            $missing = @(Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_ComputerSystem |
-                Where-Object { $g = [guid]::Empty; [guid]::TryParse([string]$_.Name, [ref]$g) -and -not $seen.ContainsKey($g.ToString()) })
+            # computer's name, so isn't a guid. A VM whose files are gone has no settings left;
+            # requiring that leaves out the VMs Get-VM never shows, such as WSL's and Sandbox's.
+            # If WMI can't be read either, Hyper-V's own error is the one to show.
+            try {
+                $realized = @{}
+                Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_VirtualSystemSettingData -Filter "VirtualSystemType='Microsoft:Hyper-V:System:Realized'" |
+                    ForEach-Object { $realized[([string]$_.VirtualSystemIdentifier).ToLowerInvariant()] = $true }
+                $missing = @(Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_ComputerSystem |
+                    Where-Object { $g = [guid]::Empty; [guid]::TryParse([string]$_.Name, [ref]$g) -and
+                        -not $seen.ContainsKey($g.ToString()) -and -not $realized.ContainsKey($g.ToString()) })
+            } catch { throw $listErrors[0] }
             if (-not $missing.Count) { throw $listErrors[0] }
             $vms += @($missing | ForEach-Object {
                 [pscustomobject]@{
@@ -233,8 +241,9 @@ public sealed class PowerShellHyperVService : IHyperVService
     internal static string BuildCloneScript(string vmId, string newName, string? location = null) => GetVm(vmId) + $$"""
         $newName = {{Ps.Quote(newName)}}
         $location = {{Ps.Quote(location ?? "")}}
-        # Where-Object, not Get-VM -Name, which would read [ ] * ? in a name as wildcards.
-        if (Get-VM | Where-Object Name -eq $newName) { throw "There is already a VM named $newName." }
+        # Where-Object, not Get-VM -Name, which would read [ ] * ? in a name as wildcards. Get-VM's
+        # error for a VM whose files are missing (on an unplugged drive) mustn't stop the clone.
+        if (Get-VM -ErrorAction SilentlyContinue | Where-Object Name -eq $newName) { throw "There is already a VM named $newName." }
         if ($vm.State -notin 'Off', 'Saved') { throw "Shut down or save $($vm.Name) first, so the copy is taken from a VM that isn't changing." }
         $vmHost = Get-VMHost
         if ($location) {
@@ -377,11 +386,21 @@ public sealed class PowerShellHyperVService : IHyperVService
         $disks = @(@(Get-VMHardDiskDrive -VM $vm | Select-Object -ExpandProperty Path) + $bases |
             Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Sort-Object -Unique)
         $inUse = @{}
-        foreach ($other in @(Get-VM | Where-Object { $_.Id -ne $vm.Id })) {
+        # A VM whose files are missing (on an unplugged drive) makes Get-VM report an error and
+        # still list the rest. Its disks can't be read, so a disk this VM's disks are based on,
+        # which it might share, is kept rather than deleted on a guess.
+        $others = @(Get-VM -ErrorAction SilentlyContinue -ErrorVariable unreadVms | Where-Object { $_.Id -ne $vm.Id })
+        if ($unreadVms.Count) {
+            $drives = @(Get-VMHardDiskDrive -VM $vm | ForEach-Object { ([string]$_.Path).ToLowerInvariant() })
+            foreach ($d in $disks) {
+                if ($drives -notcontains $d.ToLowerInvariant()) { $inUse[$d.ToLowerInvariant()] = 'which a VM whose files can''t be found may use' }
+            }
+        }
+        foreach ($other in $others) {
             foreach ($path in @(Get-VMHardDiskDrive -VM $other | Select-Object -ExpandProperty Path)) {
                 $current = $path
                 while ($current) {
-                    $inUse[$current.ToLowerInvariant()] = $other.Name
+                    $inUse[$current.ToLowerInvariant()] = "which $($other.Name) uses"
                     $current = (Get-VHD -Path $current -ErrorAction SilentlyContinue).ParentPath
                 }
             }
@@ -406,7 +425,7 @@ public sealed class PowerShellHyperVService : IHyperVService
         Remove-VM -VM $vm -Force
         foreach ($d in $disks) {
             if (-not $d) { continue }
-            if ($inUse.ContainsKey($d.ToLowerInvariant())) { $kept += "$d, which $($inUse[$d.ToLowerInvariant()]) uses"; continue }
+            if ($inUse.ContainsKey($d.ToLowerInvariant())) { $kept += "$d, $($inUse[$d.ToLowerInvariant()])"; continue }
             try { Remove-Item -LiteralPath $d -Force -ErrorAction Stop; $deleted += $d }
             catch { $failed += "$d ($($_.Exception.Message))" }
         }
@@ -437,6 +456,47 @@ public sealed class PowerShellHyperVService : IHyperVService
         }
         ConvertTo-Json -InputObject ([pscustomobject]@{ Deleted = @($deleted); Kept = @($kept); Failed = @($failed) }) -Depth 3 -Compress
         """;
+
+    public Task RemoveMissingAsync(string vmId, CancellationToken ct = default) =>
+        PowerShellRunner.RunAsync(BuildRemoveMissingScript(vmId), ct);
+
+    /// <summary>
+    /// Remove-VM needs Get-VM's VM, which Hyper-V can't make without the VM's files, so this goes
+    /// to WMI's DestroySystem with the VM's Msvm_ComputerSystem, as Hyper-V Manager does. It's
+    /// refused if Hyper-V can read the VM after all, since then Delete is the way: that turns it
+    /// off, merges its checkpoints and deletes its disks. Hyper-V itself deletes nothing it can't
+    /// reach, so the VM's files, wherever they are, stay.
+    /// </summary>
+    internal static string BuildRemoveMissingScript(string vmId)
+    {
+        // The id goes into a WQL filter, so only a real guid is let in; upper case, as WMI has it.
+        var id = Guid.Parse(vmId).ToString().ToUpperInvariant();
+        return $$"""
+            $id = '{{id}}'
+            $ns = 'root\virtualization\v2'
+            $cs = Get-CimInstance -Namespace $ns -ClassName Msvm_ComputerSystem -Filter "Name='$id'"
+            if (-not $cs) { throw 'Hyper-V no longer has that virtual machine.' }
+            $name = $cs.ElementName
+            $readable = Get-VM -Id $id -ErrorAction SilentlyContinue
+            $settings = Get-CimInstance -Namespace $ns -ClassName Msvm_VirtualSystemSettingData -Filter "VirtualSystemIdentifier='$id' AND VirtualSystemType='Microsoft:Hyper-V:System:Realized'"
+            if ($readable -or $settings) { throw "Hyper-V can find $name's files again, so it wasn't removed. Use Delete on it now." }
+            $service = Get-CimInstance -Namespace $ns -ClassName Msvm_VirtualSystemManagementService
+            $result = Invoke-CimMethod -InputObject $service -MethodName DestroySystem -Arguments @{ AffectedSystem = $cs }
+            if ($result.ReturnValue -eq 4096) {
+                # Started as a job: wait for it to end. 2 to 4 are new, starting and running; 7 is done.
+                $deadline = (Get-Date).AddMinutes(2)
+                do {
+                    Start-Sleep -Milliseconds 250
+                    $job = Get-CimInstance -Namespace $ns -ClassName Msvm_ConcreteJob -Filter "InstanceID='$($result.Job.InstanceID)'"
+                } while ($job -and $job.JobState -in 2, 3, 4 -and (Get-Date) -lt $deadline)
+                if ($job -and $job.JobState -ne 7) {
+                    throw $(if ($job.ErrorDescription) { [string]$job.ErrorDescription } else { "Hyper-V didn't finish removing $name." })
+                }
+            } elseif ($result.ReturnValue -ne 0) {
+                throw "Hyper-V couldn't remove $name (error $($result.ReturnValue))."
+            }
+            """;
+    }
 
     internal static DeleteResult ParseDeleteResult(string json)
     {
