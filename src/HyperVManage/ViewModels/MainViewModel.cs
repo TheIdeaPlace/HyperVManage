@@ -145,7 +145,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (e.PropertyName is nameof(VmInfo.State) or nameof(VmInfo.IsBusy) or nameof(VmInfo.IpAddresses) or nameof(VmInfo.CheckpointCount))
             RefreshCommandStates();
         // Taken or deleted elsewhere, as the ten-second read shows; or renamed.
-        if (e.PropertyName is nameof(VmInfo.CheckpointCount) or nameof(VmInfo.Name)) _ = LoadCheckpointsAsync();
+        // Or its files were found again, or lost: the list says why it's empty, or can now be read.
+        if (e.PropertyName is nameof(VmInfo.CheckpointCount) or nameof(VmInfo.Name)
+            || (e.PropertyName is nameof(VmInfo.State) && Selected is { } vm && VmStates.HasFiles(vm.State) == _checkpointsShowFilesMissing))
+            _ = LoadCheckpointsAsync();
     }
 
     private void RefreshCommandStates()
@@ -303,7 +306,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         try { _hyperV.OpenConsole(vm); StatusText = $"Opening the console for {vm.Name}."; }
         catch (Exception ex) { Fail(vm, "Couldn't open the console", ex); }
     }
-    private bool CanOpenConsole() => Selected is not null;
+    private bool CanOpenConsole() => Selected is { } vm && VmStates.HasFiles(vm.State);
 
     [RelayCommand(CanExecute = nameof(CanConnect))]
     private async Task SaveConnectionFile()

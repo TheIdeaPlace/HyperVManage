@@ -93,6 +93,9 @@ public sealed partial class MainViewModel
     private string? _checkpointsVmId;
     private CancellationTokenSource? _checkpointRead;
 
+    /// <summary>The list says the VM's files can't be found, rather than showing its checkpoints.</summary>
+    private bool _checkpointsShowFilesMissing;
+
     /// <summary>Raised when rows arrive in a list that was empty, as they do a moment after
     /// moving to another VM, so the window can move focus from the list onto its selected row.</summary>
     public event Action? CheckpointsArrived;
@@ -126,6 +129,16 @@ public sealed partial class MainViewModel
             CheckpointsNote = $"Reading {vm.Name}'s checkpoints.";
         }
         CheckpointsHeading = $"Checkpoints of {vm.Name}";
+        _checkpointsShowFilesMissing = !VmStates.HasFiles(vm.State);
+        if (_checkpointsShowFilesMissing)
+        {
+            // There's nothing to read them from; Hyper-V would only say the VM wasn't found.
+            Checkpoints.Clear();
+            SelectedCheckpoint = null;
+            SelectedCheckpoints = [];
+            CheckpointsNote = $"Hyper-V can't find {vm.Name}'s files. If they're on a drive that's unplugged, plug it back in.";
+            return;
+        }
         var read = _checkpointRead = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         try
         {

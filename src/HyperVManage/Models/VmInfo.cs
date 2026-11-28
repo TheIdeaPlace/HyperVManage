@@ -121,8 +121,17 @@ public static class VmStates
         "Pausing" => "Pausing",
         "Resuming" => "Resuming",
         "Reset" => "Restarting",
+        FilesMissing => "Files not found",
         _ => state,
     };
+
+    /// <summary>Not a Hyper-V state: the VM is registered, but Hyper-V can't reach its files, as
+    /// when they're on a drive that's been unplugged. Nothing can be done to it until they're back,
+    /// so no other check here allows anything in it.</summary>
+    public const string FilesMissing = "FilesMissing";
+
+    /// <summary>Hyper-V can reach the VM's files, so it can be read and opened.</summary>
+    public static bool HasFiles(string s) => s != FilesMissing;
 
     public static bool CanStart(string s) => s is "Off" or "Saved";
     public static bool CanShutDown(string s) => s is "Running";

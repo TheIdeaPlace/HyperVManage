@@ -9,8 +9,15 @@ public sealed class PowerShellHyperVService : IHyperVService
     // Every field is reduced to a plain string, number or bool before ConvertTo-Json, so the
     // JSON never depends on how Windows PowerShell serialises Hyper-V's own types and enums.
     // -InputObject with @() keeps a single VM an array.
+    //
+    // A VM whose files Hyper-V can't reach, because they were on a drive that's been unplugged
+    // say, makes Get-VM report an error and still list the others. So its errors don't stop the
+    // script: the VMs Hyper-V has registered but Get-VM couldn't read are listed by name, with
+    // the state FilesMissing, rather than one lost drive hiding every VM. If the errors aren't
+    // explained by such a VM (the service is stopped, or no permission), the first is thrown.
     internal const string ListScript = """
-        $vms = @(Get-VM | ForEach-Object {
+        $found = @(Get-VM -ErrorAction SilentlyContinue -ErrorVariable listErrors)
+        $vms = @($found | ForEach-Object {
             $na = @($_.NetworkAdapters)
             [pscustomobject]@{
                 Id = $_.Id.ToString()
@@ -31,6 +38,22 @@ public sealed class PowerShellHyperVService : IHyperVService
                 Disks = @($_.HardDrives | ForEach-Object { [string]$_.Path } | Where-Object { $_ })
             }
         })
+        if ($listErrors.Count) {
+            $seen = @{}
+            foreach ($v in $found) { $seen[$v.Id.ToString()] = $true }
+            # Every VM's Msvm_ComputerSystem is named with its id; the host's is named with the
+            # computer's name, so isn't a guid.
+            $missing = @(Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_ComputerSystem |
+                Where-Object { $g = [guid]::Empty; [guid]::TryParse([string]$_.Name, [ref]$g) -and -not $seen.ContainsKey($g.ToString()) })
+            if (-not $missing.Count) { throw $listErrors[0] }
+            $vms += @($missing | ForEach-Object {
+                [pscustomobject]@{
+                    Id = ([guid][string]$_.Name).ToString()
+                    Name = [string]$_.ElementName
+                    State = 'FilesMissing'
+                }
+            })
+        }
         ConvertTo-Json -InputObject $vms -Depth 3 -Compress
         """;
 
