@@ -60,6 +60,9 @@ public class AccessKeyLabelTests
         var button = new AccessKeyButton { Content = new TextBlock { Text = "Picture" } };
         Lay(button);
         Assert.NotEmpty(UIElementAutomationPeer.CreatePeerForElement(button).GetChildren() ?? []);
+        var label = new AccessKeyLabel { Content = new TextBlock { Text = "Picture" } };
+        Lay(label);
+        Assert.NotEmpty(UIElementAutomationPeer.CreatePeerForElement(label).GetChildren() ?? []);
     }
 
     /// <summary>Builds the control's insides, as showing it would, with no window.</summary>

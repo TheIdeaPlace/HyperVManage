@@ -342,6 +342,15 @@ public class KeyboardTests
                 Assert.Same(third, Assert.IsType<ListViewItem>(Keyboard.FocusedElement).DataContext);
             }
 
+            // Alt+letter arrives as text with empty Text (its letter in SystemText), and access keys
+            // and the menu are read from the TextInput event that follows. It must still come
+            // from a row: the first version of the fix stopped it, so Alt+W did nothing there.
+            var reachedText = false;
+            window.AddHandler(UIElement.TextInputEvent, new TextCompositionEventHandler((_, _) => reachedText = true));
+            TextCompositionManager.StartComposition(new TextComposition(InputManager.Current, Keyboard.FocusedElement, ""));
+            Pump();
+            Assert.True(reachedText, "An Alt+letter's text event was stopped in the list");
+
             // A letter still finds a VM by its name, as in a native list.
             TextCompositionManager.StartComposition(new TextComposition(InputManager.Current, Keyboard.FocusedElement, "T"));
             Pump();
