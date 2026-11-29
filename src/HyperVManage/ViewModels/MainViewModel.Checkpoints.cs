@@ -97,7 +97,7 @@ public sealed partial class MainViewModel
     private bool _checkpointsShowFilesMissing;
 
     private static string FilesMissingNote(VmInfo vm) =>
-        $"Hyper-V can't find {vm.Name}'s files. If they're on a drive that's unplugged, plug it back in. If it still says Files not found, restarting the Hyper-V Virtual Machine Management service may bring it back.";
+        $"Hyper-V can't find {vm.Name}'s files. If they're on a drive that's unplugged, plug it back in. It comes back by itself, within about half a minute.";
 
     /// <summary>Raised when rows arrive in a list that was empty, as they do a moment after
     /// moving to another VM, so the window can move focus from the list onto its selected row.</summary>

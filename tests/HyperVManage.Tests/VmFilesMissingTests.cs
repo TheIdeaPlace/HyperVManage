@@ -70,6 +70,29 @@ public class VmFilesMissingTests
         Assert.Equal("Files not found", vms[1].StateText);
     }
 
+    /// <summary>Right after its drive goes, before Hyper-V's service restarts, Get-VM still lists
+    /// the VM, as OffCritical, as the 1.0.1 acceptance test and a test VM showed.</summary>
+    [Fact]
+    public async Task AVmHyperVShowsAsOffCritical_IsFilesNotFound()
+    {
+        var vms = await List($$"""
+            function Get-VM {
+                [CmdletBinding()] param()
+                [pscustomobject]@{
+                    Id = [guid]'{{LostId}}'; Name = 'toybox'; State = 'OffCritical'; ProcessorCount = 1
+                    MemoryStartup = 512MB; MemoryAssigned = 0; DynamicMemoryEnabled = $false; Uptime = [timespan]::Zero
+                    AutomaticStartAction = 'Nothing'; AutomaticCheckpointsEnabled = $false; NetworkAdapters = @(); Generation = 2
+                    Path = 'D:\VMs'; HardDrives = @()
+                }
+            }
+            function Get-VMSnapshot { param($VM, $ErrorAction) }
+
+            """);
+        var toybox = Assert.Single(vms);
+        Assert.Equal(VmStates.FilesMissing, toybox.State);
+        Assert.Equal("Files not found", toybox.StateText);
+    }
+
     [Fact]
     public async Task AnErrorNoMissingVmExplains_StillFailsTheRead()
     {
@@ -142,7 +165,7 @@ public class VmFilesMissingTests
         Assert.Contains(@"D:\Base\parent.vhdx=which a VM whose files can't be found may use", said);
     }
 
-    private static string RemoveStubs(bool readable, int returnValue = 0, int jobState = 7, bool settings = false, int enabledState = 6) => $$"""
+    private static string RemoveStubs(bool readable, int returnValue = 0, int jobState = 7, bool settings = false, int enabledState = 6, bool critical = false) => $$"""
         function Get-CimInstance {
             param($Namespace, $ClassName, $Filter)
             switch ($ClassName) {
@@ -152,7 +175,8 @@ public class VmFilesMissingTests
                 'Msvm_ConcreteJob' { [pscustomobject]@{ JobState = {{jobState}}; ErrorDescription = 'The job failed.' } }
             }
         }
-        function Get-VM { [CmdletBinding()] param($Id) {{(readable ? "[pscustomobject]@{ Name = 'toybox' }" : "Write-Error 'The object was not found.' -Category ObjectNotFound")}} }
+        function Get-VM { [CmdletBinding()] param($Id) {{(critical ? "[pscustomobject]@{ Name = 'toybox'; State = 'OffCritical' }" : readable ? "[pscustomobject]@{ Name = 'toybox'; State = 'Off' }" : "Write-Error 'The object was not found.' -Category ObjectNotFound")}} }
+        function Remove-VM { param($VM, [switch]$Force) [Console]::Out.WriteLine("called Remove-VM on $($VM.Name)") }
         function Invoke-CimMethod {
             param($InputObject, $MethodName, $Arguments)
             [Console]::Out.WriteLine("called $MethodName on $($Arguments.AffectedSystem.ElementName)")
@@ -174,6 +198,16 @@ public class VmFilesMissingTests
         var refused = await Assert.ThrowsAsync<HyperVException>(() =>
             PowerShellRunner.RunAsync(RemoveStubs(readable: false, returnValue: 32775) + PowerShellHyperVService.BuildRemoveMissingScript(LostId), Ct));
         Assert.Contains("couldn't remove toybox (error 32775)", refused.Message);
+    }
+
+    /// <summary>Before Hyper-V's service restarts, it still lists the VM (OffCritical), so
+    /// Remove-VM removes it; in a test VM, every file stayed on the drive.</summary>
+    [Fact]
+    public async Task RemoveMissing_WhileHyperVStillListsItAsOffCritical_UsesRemoveVm()
+    {
+        var said = await PowerShellRunner.RunAsync(RemoveStubs(readable: true, critical: true, settings: true, enabledState: 3) + PowerShellHyperVService.BuildRemoveMissingScript(LostId), Ct);
+        Assert.Contains("called Remove-VM on toybox", said);
+        Assert.DoesNotContain("DestroySystem", said);
     }
 
     [Fact]
@@ -223,10 +257,10 @@ public class VmFilesMissingTests
         Assert.True(vm.DeleteCommand.CanExecute(null));   // removes it from Hyper-V
         Assert.Contains("Files not found", vm.Selected!.AccessibleName);
         Assert.Equal("", vm.Selected.CheckpointsText);   // not "No checkpoints": they can't be counted
-        Assert.Equal("Hyper-V can't find toybox's files. If they're on a drive that's unplugged, plug it back in. If it still says Files not found, restarting the Hyper-V Virtual Machine Management service may bring it back.",
+        Assert.Equal("Hyper-V can't find toybox's files. If they're on a drive that's unplugged, plug it back in. It comes back by itself, within about half a minute.",
             vm.CheckpointActionUnavailable(vm.DeleteCheckpointsCommand));
         Assert.Equal(0, service.CheckpointReads);
-        Assert.Equal("Checkpoints of toybox. Hyper-V can't find toybox's files. If they're on a drive that's unplugged, plug it back in. If it still says Files not found, restarting the Hyper-V Virtual Machine Management service may bring it back.",
+        Assert.Equal("Checkpoints of toybox. Hyper-V can't find toybox's files. If they're on a drive that's unplugged, plug it back in. It comes back by itself, within about half a minute.",
             vm.CheckpointsListName);
 
         // The drive is plugged back in: the next read finds it, and its checkpoints are read.
