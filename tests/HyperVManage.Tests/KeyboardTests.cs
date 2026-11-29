@@ -439,6 +439,159 @@ public class KeyboardTests
         finally { window.Close(); }
     }
 
+    /// <summary>
+    /// Kelly's report on 1.0.1-test.7: arrow to a VM, press Tab, and sometimes nothing happened,
+    /// while Shift+Tab reached the checkpoints. Tab and Shift+Tab between the lists must work every
+    /// time, from every VM with checkpoints, however the user got there: so go back and forth
+    /// between two such VMs, several times, as he did.
+    /// </summary>
+    [StaFact(Skip = InputTests.SkipReason, SkipUnless = nameof(InputTests.Enabled), SkipType = typeof(InputTests))]
+    public async Task MainWindow_TabAndShiftTabBetweenTheLists_WorkEveryTime()
+    {
+        TestApp.Ensure();
+        var vm = new MainViewModel(new HyperVManage.Services.DemoHyperVService { Delay = TimeSpan.Zero });
+        await vm.RefreshAsync();
+        var window = new MainWindow(vm, demo: true) { WindowStartupLocation = WindowStartupLocation.Manual, Left = 0, Top = 0 };
+        window.Show();
+        window.Activate();
+        Pump();
+        try
+        {
+            var vms = (ListView)window.FindName("VmList");
+            var checkpoints = (ListView)window.FindName("CheckpointList");
+            var test2 = vm.Vms.Single(v => v.Name == "Test2");
+            var agent = vm.Vms.Single(v => v.Name == "Build Agent");
+            Assert.Equal(vm.Vms.IndexOf(test2) + 1, vm.Vms.IndexOf(agent));   // next to each other
+            vm.Selected = test2;
+            Pump();
+            ((ListViewItem)vms.ItemContainerGenerator.ContainerFromItem(test2)).Focus();
+            for (var i = 0; i < 5; i++) Pump();
+
+            var steps = new List<string>();
+            void Settle() { for (var i = 0; i < 6; i++) Pump(); }
+            for (var round = 0; round < 4; round++)
+            {
+                foreach (var (here, key) in new[] { (test2, Key.Down), (agent, Key.Up) })
+                {
+                    Assert.Same(here, vm.Selected);
+                    Press(window, Key.Tab);
+                    Settle();
+                    var onCheckpoint = Keyboard.FocusedElement is ListViewItem { DataContext: CheckpointRow } r
+                        && ReferenceEquals(ItemsControl.ItemsControlFromItemContainer(r), checkpoints);
+                    steps.Add($"round {round}, {here.Name}: Tab went to {Describe(Keyboard.FocusedElement)}");
+                    Assert.True(onCheckpoint, string.Join("\n", steps));
+
+                    // Shift+Tab, as KeyboardNavigation does it (the Shift state can't be faked here).
+                    ((UIElement)Keyboard.FocusedElement).MoveFocus(new TraversalRequest(FocusNavigationDirection.Previous));
+                    Settle();
+                    steps.Add($"round {round}, {here.Name}: Shift+Tab went to {Describe(Keyboard.FocusedElement)}");
+                    Assert.True(Keyboard.FocusedElement is ListViewItem { DataContext: HyperVManage.Models.VmInfo v } && ReferenceEquals(v, here),
+                        string.Join("\n", steps));
+
+                    // On to the other VM, whose checkpoints replace these.
+                    Press(window, key);
+                    Settle();
+                }
+            }
+        }
+        finally { window.Close(); }
+
+        static string Describe(IInputElement? e) => e switch
+        {
+            ListViewItem { DataContext: HyperVManage.Models.VmInfo v } => $"VM row {v.Name}",
+            ListViewItem { DataContext: CheckpointRow c } => $"checkpoint row {c.Name}",
+            FrameworkElement f => $"{f.GetType().Name} '{f.Name}'",
+            null => "nothing",
+            _ => e.GetType().Name,
+        };
+    }
+
+    /// <summary>
+    /// Kelly's report on 1.0.1-test.7, as it really happened: reading a VM's checkpoints from
+    /// Hyper-V takes a second or two, and the list is empty meanwhile. Tab pressed then went round
+    /// the window and back to the VM row: "nothing happens". Tab must reach the checkpoint list
+    /// while it's being read, and go on to the first checkpoint when it arrives.
+    /// </summary>
+    [StaFact(Skip = InputTests.SkipReason, SkipUnless = nameof(InputTests.Enabled), SkipType = typeof(InputTests))]
+    public async Task MainWindow_TabWhileTheCheckpointsAreBeingRead_ReachesThem()
+    {
+        TestApp.Ensure();
+        var vm = new MainViewModel(new SlowCheckpoints(TimeSpan.FromMilliseconds(800)));
+        await vm.RefreshAsync();
+        var window = new MainWindow(vm, demo: true) { WindowStartupLocation = WindowStartupLocation.Manual, Left = 0, Top = 0 };
+        window.Show();
+        window.Activate();
+        Pump();
+        // As the app has it: a read that really takes time carries on on the window's thread. No
+        // awaits from here on: their continuations would wait for a pump.
+        var previousContext = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
+        try
+        {
+            var vms = (ListView)window.FindName("VmList");
+            var checkpoints = (ListView)window.FindName("CheckpointList");
+            var test2 = vm.Vms.Single(v => v.Name == "Test2");
+            // Selecting it reads its checkpoints. Waited on this thread, pumping the window's
+            // queue: an await of a read that really takes time would carry on on another thread.
+            vm.Selected = test2;
+            for (var i = 0; i < 40 && vm.Checkpoints.Count == 0; i++) { Thread.Sleep(50); Pump(); }
+            Assert.NotEmpty(vm.Checkpoints);
+            ((ListViewItem)vms.ItemContainerGenerator.ContainerFromItem(test2)).Focus();
+            Pump();
+
+            // On to Build Agent, and Tab at once, while its checkpoints are being read.
+            Press(window, Key.Down);
+            Assert.Equal("Build Agent", vm.Selected?.Name);
+            Assert.Empty(vm.Checkpoints);
+            Press(window, Key.Tab);
+            Assert.True(checkpoints.IsKeyboardFocusWithin,
+                $"Tab while reading went to {Keyboard.FocusedElement}; the list is a Tab stop: {checkpoints.IsTabStop}");
+            Assert.Equal("Checkpoints of Build Agent. Reading Build Agent's checkpoints.",
+                System.Windows.Automation.AutomationProperties.GetName(checkpoints));
+
+            // Shift+Tab from there, still reading, goes back to the VM row; Tab returns to the list.
+            checkpoints.MoveFocus(new TraversalRequest(FocusNavigationDirection.Previous));
+            Pump();
+            Assert.True(Keyboard.FocusedElement is ListViewItem { DataContext: HyperVManage.Models.VmInfo { Name: "Build Agent" } },
+                $"Shift+Tab from the reading list went to {Keyboard.FocusedElement}");
+            Press(window, Key.Tab);
+            Assert.Same(checkpoints, Keyboard.FocusedElement);
+
+            // They arrive: on to the selected one, as when it was tabbed to while being read.
+            // Waited on this thread, pumping the window's queue.
+            for (var i = 0; i < 40 && vm.Checkpoints.Count == 0; i++) { Thread.Sleep(50); Pump(); }
+            for (var i = 0; i < 5; i++) Pump();
+            Assert.True(Keyboard.FocusedElement is ListViewItem { DataContext: CheckpointRow } r && ReferenceEquals(r.DataContext, checkpoints.SelectedItem),
+                $"After they arrived, focus was on {Keyboard.FocusedElement}");
+
+            // On to Win11-RDP, which has none: Tab reaches its empty list and its note.
+            Press(window, Key.Tab);   // back round to the VM list
+            ((ListViewItem)vms.ItemContainerGenerator.ContainerFromItem(vm.Selected)).Focus();
+            Pump();
+            vm.Selected = vm.Vms.Single(v => v.Name == "Win11-RDP");
+            Pump();
+            ((ListViewItem)vms.ItemContainerGenerator.ContainerFromItem(vm.Selected)).Focus();
+            Pump();
+            for (var i = 0; i < 40 && vm.CheckpointsNote.StartsWith("Reading", StringComparison.Ordinal); i++) { Thread.Sleep(50); Pump(); }
+            Press(window, Key.Tab);
+            Assert.Same(checkpoints, Keyboard.FocusedElement);
+            Assert.Equal("Checkpoints of Win11-RDP. Win11-RDP has no checkpoints. Ctrl+K makes one.",
+                System.Windows.Automation.AutomationProperties.GetName(checkpoints));
+
+            // The VM goes (the last one, say) while focus is on its empty list: the list stops being
+            // a Tab stop, and focus goes back to the VM list rather than being left on it.
+            vm.Selected = null;
+            for (var i = 0; i < 5; i++) Pump();
+            Assert.False(checkpoints.IsTabStop);
+            Assert.True(vms.IsKeyboardFocusWithin, $"With no VM selected, focus was left on {Keyboard.FocusedElement}");
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previousContext);
+            window.Close();
+        }
+    }
+
     /// <summary>Someone on the empty checkpoint list itself is moved onto the first row when rows
     /// arrive.</summary>
     [StaFact(Skip = InputTests.SkipReason, SkipUnless = nameof(InputTests.Enabled), SkipType = typeof(InputTests))]
