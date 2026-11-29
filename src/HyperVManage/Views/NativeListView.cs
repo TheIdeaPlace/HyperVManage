@@ -10,12 +10,13 @@ namespace HyperVManage.Views;
 /// A ListView whose keyboard focus works as a native Windows list's does, in one place rather
 /// than in each window. Where WPF's own ListView differs:
 /// <list type="bullet">
-/// <item>Tab into the list lands on the selected row. WPF sends Tab to the row it remembers focus
-/// last left the list from, or the first row once that has gone, as it has after the rows are
-/// replaced; Tab arriving on any other row goes on to the selected one. And an empty list isn't a
-/// Tab stop in WPF, which left Tab doing nothing while a VM's checkpoints were still being read
-/// (Kelly, 1.0.1-test.7): <see cref="IsTabStopWhenEmpty"/> makes it one, and focus on the list
-/// itself goes on to the selected row once there is one.</item>
+/// <item>Where Tab goes, decided once. Tab into a list with rows is WPF's: the row focus last left
+/// the list from, as a native list returns to its focused item, or the first row once that row
+/// has gone (after the rows were replaced). An empty list isn't a Tab stop in WPF, which left Tab
+/// doing nothing while a VM's checkpoints were still being read (Kelly, 1.0.1-test.7):
+/// <see cref="IsTabStopWhenEmpty"/> makes it one, focus on the list itself goes on to the selected
+/// row once there is one, and when it stops being one while it has focus, focus goes to
+/// <see cref="FocusWhenNoLongerATabStop"/>.</item>
 /// <item>An arrow or paging key the list can't act on, such as Up with no rows, stays in the list.
 /// WPF moves focus on to the nearest control that way: the menu bar above, or another list.</item>
 /// <item><see cref="FocusSelectedItem"/> puts focus on the selected row, and
@@ -41,8 +42,18 @@ public class NativeListView : ListView
         set => SetValue(IsTabStopWhenEmptyProperty, value);
     }
 
+    /// <summary>Where focus goes if the list is empty, has focus, and stops being a Tab stop, as
+    /// the checkpoint list does when the last VM goes: otherwise it would be left on an empty list
+    /// that Tab can't leave or come back to.</summary>
+    public UIElement? FocusWhenNoLongerATabStop { get; set; }
+
     /// <summary>With rows, the list itself isn't a Tab stop, as WPF has it: Tab lands on a row.</summary>
-    private void UpdateTabStop() => IsTabStop = !HasItems && IsTabStopWhenEmpty;
+    private void UpdateTabStop()
+    {
+        IsTabStop = !HasItems && IsTabStopWhenEmpty;
+        if (!IsTabStop && !HasItems && IsKeyboardFocused && FocusWhenNoLongerATabStop is { } elsewhere)
+            Dispatcher.BeginInvoke(() => { if (IsKeyboardFocused && !IsTabStop) elsewhere.Focus(); }, DispatcherPriority.Input);
+    }
 
     protected override void OnItemsChanged(NotifyCollectionChangedEventArgs e)
     {
@@ -96,21 +107,6 @@ public class NativeListView : ListView
     }
 
     private bool IsInActiveWindow() => Window.GetWindow(this) is { IsActive: true };
-
-    /// <summary>Tab coming into the list onto a row other than the selected one goes to the selected
-    /// row instead, with one focus change, so a screen reader hears that row alone. Only for Tab,
-    /// from outside the list: a click, a menu closing or the window coming back leave focus where
-    /// they put it.</summary>
-    protected override void OnPreviewGotKeyboardFocus(KeyboardFocusChangedEventArgs e)
-    {
-        base.OnPreviewGotKeyboardFocus(e);
-        if (e.Handled || !Keyboard.IsKeyDown(Key.Tab)) return;
-        if (e.NewFocus is not ListViewItem arriving || ItemsControlFromItemContainer(arriving) != this) return;
-        if (e.OldFocus is DependencyObject old && IsAncestorOf(old)) return;
-        if (SelectedRow() is not { } selected || ReferenceEquals(selected, arriving)) return;
-        e.Handled = true;
-        selected.Focus();
-    }
 
     /// <summary>Focus coming to the list itself goes on to the selected row once it's there.</summary>
     protected override void OnGotKeyboardFocus(KeyboardFocusChangedEventArgs e)

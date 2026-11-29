@@ -67,6 +67,9 @@ public partial class MainWindow : Window
         // NativeListView for who is moved and who isn't.
         vm.CheckpointSelectionReplaced += CheckpointList.RefocusIfFocusWasHere;
         vm.CheckpointsArrived += CheckpointList.RefocusIfOnTheList;
+        // The empty checkpoint list stops being a Tab stop when no VM is selected, as when the last
+        // VM goes; anyone on it then goes back to the VM list rather than being left there.
+        CheckpointList.FocusWhenNoLongerATabStop = VmList;
         vm.ConfirmDelete = AskDelete;
         vm.SelectionReplaced += VmList.RefocusIfFocusWasHere;
         vm.OpenSettings = ShowSettings;
