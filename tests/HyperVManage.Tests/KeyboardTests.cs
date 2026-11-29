@@ -358,4 +358,40 @@ public class KeyboardTests
         }
         finally { window.Close(); }
     }
+
+    /// <summary>Both lists are NativeListView now: focus reaching the VM list itself goes on to the
+    /// selected row, as it always did for the checkpoint list, and as a native list's focus is
+    /// always on an item. Shift+Tab back from the checkpoint list lands on the VM row.</summary>
+    [StaFact(Skip = InputTests.SkipReason, SkipUnless = nameof(InputTests.Enabled), SkipType = typeof(InputTests))]
+    public async Task MainWindow_FocusOnTheVmListItself_GoesToTheSelectedRow()
+    {
+        TestApp.Ensure();
+        var vm = new MainViewModel(new HyperVManage.Services.DemoHyperVService { Delay = TimeSpan.Zero });
+        await vm.RefreshAsync();
+        var window = new MainWindow(vm, demo: true) { WindowStartupLocation = WindowStartupLocation.Manual, Left = 0, Top = 0 };
+        window.Show();
+        window.Activate();
+        Pump();
+        try
+        {
+            var vms = (ListView)window.FindName("VmList");
+            var agent = vm.Vms.Single(v => v.Name == "Build Agent");
+            vm.Selected = agent;
+            Pump();
+
+            vms.Focus();
+            Pump();
+            Pump();
+            Assert.Same(agent, Assert.IsType<ListViewItem>(Keyboard.FocusedElement).DataContext);
+
+            Press(window, Key.Tab);
+            var checkpoints = (ListView)window.FindName("CheckpointList");
+            Assert.True(checkpoints.IsKeyboardFocusWithin, $"Tab went to {Keyboard.FocusedElement}");
+            ((UIElement)Keyboard.FocusedElement).MoveFocus(new TraversalRequest(FocusNavigationDirection.Previous));
+            Pump();
+            Pump();
+            Assert.Same(agent, Assert.IsType<ListViewItem>(Keyboard.FocusedElement).DataContext);
+        }
+        finally { window.Close(); }
+    }
 }
