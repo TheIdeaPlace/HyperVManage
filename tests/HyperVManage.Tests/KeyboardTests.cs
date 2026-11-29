@@ -361,7 +361,10 @@ public class KeyboardTests
 
     /// <summary>Both lists are NativeListView now: focus reaching the VM list itself goes on to the
     /// selected row, as it always did for the checkpoint list, and as a native list's focus is
-    /// always on an item. Shift+Tab back from the checkpoint list lands on the VM row.</summary>
+    /// always on an item. Focus reaching the list itself is what this tests: Shift+Tab back from
+    /// the checkpoint list goes to the row Tab left from, which WPF remembers, without passing the
+    /// list. Once that row has gone, WPF's Shift+Tab lands on the first row rather than the
+    /// selected one, as it did before; that's for Kelly to decide.</summary>
     [StaFact(Skip = InputTests.SkipReason, SkipUnless = nameof(InputTests.Enabled), SkipType = typeof(InputTests))]
     public async Task MainWindow_FocusOnTheVmListItself_GoesToTheSelectedRow()
     {
@@ -384,13 +387,88 @@ public class KeyboardTests
             Pump();
             Assert.Same(agent, Assert.IsType<ListViewItem>(Keyboard.FocusedElement).DataContext);
 
-            Press(window, Key.Tab);
+            // From the checkpoint list too, after it had focus.
             var checkpoints = (ListView)window.FindName("CheckpointList");
+            Press(window, Key.Tab);
             Assert.True(checkpoints.IsKeyboardFocusWithin, $"Tab went to {Keyboard.FocusedElement}");
-            ((UIElement)Keyboard.FocusedElement).MoveFocus(new TraversalRequest(FocusNavigationDirection.Previous));
+            vms.Focus();
             Pump();
             Pump();
             Assert.Same(agent, Assert.IsType<ListViewItem>(Keyboard.FocusedElement).DataContext);
+
+            // A key pressed before the move happens (a quick Tab on) isn't undone by it.
+            vms.Focus();
+            checkpoints.Focus();
+            Pump();
+            Pump();
+            Assert.True(checkpoints.IsKeyboardFocusWithin, $"focus was pulled back to {Keyboard.FocusedElement}");
+        }
+        finally { window.Close(); }
+    }
+
+    /// <summary>Deleting the VM whose row has focus puts focus on the row that took its place.</summary>
+    [StaFact(Skip = InputTests.SkipReason, SkipUnless = nameof(InputTests.Enabled), SkipType = typeof(InputTests))]
+    public async Task MainWindow_DeletingTheFocusedVm_FocusesTheRowThatTookItsPlace()
+    {
+        TestApp.Ensure();
+        var vm = new MainViewModel(new HyperVManage.Services.DemoHyperVService { Delay = TimeSpan.Zero });
+        await vm.RefreshAsync();
+        var window = new MainWindow(vm, demo: true) { WindowStartupLocation = WindowStartupLocation.Manual, Left = 0, Top = 0 };
+        window.Show();
+        window.Activate();
+        Pump();
+        try
+        {
+            var vms = (ListView)window.FindName("VmList");
+            var test2 = vm.Vms.Single(v => v.Name == "Test2");
+            var index = vm.Vms.IndexOf(test2);
+            vm.Selected = test2;
+            Pump();
+            ((ListViewItem)vms.ItemContainerGenerator.ContainerFromItem(test2)).Focus();
+            Pump();
+            vm.ConfirmDelete = (_, _) => true;
+
+            await vm.DeleteCommand.ExecuteAsync(null);
+            for (var i = 0; i < 5; i++) Pump();
+
+            Assert.DoesNotContain(test2, vm.Vms);
+            var took = vm.Vms[Math.Min(index, vm.Vms.Count - 1)];
+            Assert.Same(took, vm.Selected);
+            Assert.Same(took, Assert.IsType<ListViewItem>(Keyboard.FocusedElement).DataContext);
+        }
+        finally { window.Close(); }
+    }
+
+    /// <summary>Someone on the empty checkpoint list itself is moved onto the first row when rows
+    /// arrive.</summary>
+    [StaFact(Skip = InputTests.SkipReason, SkipUnless = nameof(InputTests.Enabled), SkipType = typeof(InputTests))]
+    public async Task MainWindow_CheckpointsArrivingWhileOnTheEmptyList_FocusTheRow()
+    {
+        TestApp.Ensure();
+        var demo = new HyperVManage.Services.DemoHyperVService { Delay = TimeSpan.Zero };
+        var vm = new MainViewModel(demo);
+        await vm.RefreshAsync();
+        var window = new MainWindow(vm, demo: true) { WindowStartupLocation = WindowStartupLocation.Manual, Left = 0, Top = 0 };
+        window.Show();
+        window.Activate();
+        Pump();
+        try
+        {
+            var none = vm.Vms.Single(v => v.Name == "Win11-RDP");   // the demo VM with no checkpoints
+            vm.Selected = none;
+            await vm.LoadCheckpointsAsync();
+            Pump();
+            var checkpoints = (ListView)window.FindName("CheckpointList");
+            checkpoints.Focus();
+            Pump();
+            Assert.Same(checkpoints, Keyboard.FocusedElement);
+
+            await demo.CreateCheckpointAsync(none.Id, "Fresh");
+            await vm.LoadCheckpointsAsync();
+            for (var i = 0; i < 5; i++) Pump();
+
+            var row = Assert.IsType<ListViewItem>(Keyboard.FocusedElement);
+            Assert.Equal("Fresh", ((CheckpointRow)row.DataContext).Name);
         }
         finally { window.Close(); }
     }

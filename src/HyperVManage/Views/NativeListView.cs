@@ -25,12 +25,17 @@ public class NativeListView : ListView
 {
     /// <summary>Puts keyboard focus on the selected row itself, or the list if none is selected.
     /// After the row is made, if it's scrolled out of view.</summary>
-    public void FocusSelectedItem()
+    public void FocusSelectedItem() => FocusSelectedItem(onlyIfStillOnTheList: false);
+
+    /// <param name="onlyIfStillOnTheList">Move on only if focus is still on the list itself when
+    /// the row is ready, so a key pressed meanwhile, such as a quick Tab on, isn't undone.</param>
+    private void FocusSelectedItem(bool onlyIfStillOnTheList)
     {
         if (SelectedItem is null) { Focus(); return; }
         ScrollIntoView(SelectedItem);
         Dispatcher.BeginInvoke(() =>
         {
+            if (onlyIfStillOnTheList && !IsKeyboardFocused) return;
             if (SelectedItem is { } item && ItemContainerGenerator.ContainerFromItem(item) is ListViewItem row) row.Focus();
             else Focus();
         }, DispatcherPriority.Input);
@@ -58,7 +63,7 @@ public class NativeListView : ListView
     protected override void OnGotKeyboardFocus(KeyboardFocusChangedEventArgs e)
     {
         base.OnGotKeyboardFocus(e);
-        if (ReferenceEquals(e.NewFocus, this) && SelectedItem is not null) FocusSelectedItem();
+        if (ReferenceEquals(e.NewFocus, this) && SelectedItem is not null) FocusSelectedItem(onlyIfStillOnTheList: true);
     }
 
     /// <summary>Taken as the key comes back from the list: the list has already marked every key
