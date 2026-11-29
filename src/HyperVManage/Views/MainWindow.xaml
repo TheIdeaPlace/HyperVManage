@@ -25,7 +25,7 @@
 
     <DockPanel>
         <!-- Reached with Alt or F10, as in any Windows app; never a Tab stop. -->
-        <Menu DockPanel.Dock="Top" KeyboardNavigation.TabNavigation="None">
+        <Menu DockPanel.Dock="Top" IsTabStop="False" KeyboardNavigation.TabNavigation="None">
             <MenuItem Header="_File">
                 <MenuItem Header="_New Windows Virtual Machine…" Command="{Binding NewVmCommand}" InputGestureText="Ctrl+N"/>
                 <MenuItem Header="New _Ubuntu Virtual Machine…" Command="{Binding NewUbuntuVmCommand}" InputGestureText="Ctrl+Shift+N"/>
@@ -152,6 +152,7 @@
                       SelectedItem="{Binding SelectedCheckpoint, Mode=TwoWay}"
                       SelectionMode="Extended"
                       AutomationProperties.Name="{Binding CheckpointsListName}"
+                      IsTabStopWhenEmpty="{Binding IsVmSelected}"
                       PreviewKeyDown="CheckpointList_PreviewKeyDown"
                       SelectionChanged="CheckpointList_SelectionChanged">
                 <views:NativeListView.ItemContainerStyle>

@@ -42,7 +42,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     public ObservableCollection<VmInfo> Vms { get; } = [];
 
-    [ObservableProperty] private VmInfo? _selected;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(IsVmSelected))] private VmInfo? _selected;
+
+    /// <summary>A VM is selected, so the checkpoint list has a VM's checkpoints to show, or to say
+    /// it's reading or has none: it's a Tab stop then, even while empty.</summary>
+    public bool IsVmSelected => Selected is not null;
+
     [ObservableProperty] private string _statusText = "";
     [ObservableProperty] private bool _hasLoaded;
     [ObservableProperty] private bool _isEmpty;
