@@ -339,14 +339,13 @@ public class KeyboardTests
                 TextCompositionManager.StartComposition(new TextComposition(InputManager.Current, Keyboard.FocusedElement, text));
                 Pump();
                 Assert.True(ReferenceEquals(third, vm.Selected), $"{key} moved the selection to {vm.Selected?.Name}. Stack:\n{stack}");
+                Assert.Same(third, Assert.IsType<ListViewItem>(Keyboard.FocusedElement).DataContext);
             }
 
             // A letter still finds a VM by its name, as in a native list.
             TextCompositionManager.StartComposition(new TextComposition(InputManager.Current, Keyboard.FocusedElement, "T"));
             Pump();
             Assert.Equal("Test2", vm.Selected?.Name);
-            var row = Assert.IsType<ListViewItem>(Keyboard.FocusedElement);
-            Assert.Same(third, row.DataContext);
         }
         finally { window.Close(); }
     }
