@@ -28,6 +28,7 @@ public static class TestApp
         {
             if (Application.Current is null) _ = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
             Application.Current!.Resources["BoolToVisibility"] = new BooleanToVisibilityConverter();
+            HyperVManage.Helpers.TypeToFind.Install();   // as App.OnStartup does
         }
     }
 }
