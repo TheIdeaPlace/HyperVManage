@@ -22,7 +22,10 @@ public sealed class PowerShellHyperVService : IHyperVService
             [pscustomobject]@{
                 Id = $_.Id.ToString()
                 Name = $_.Name
-                State = $_.State.ToString()
+                # OffCritical is how Hyper-V first shows a VM whose drive has gone ("Cannot connect
+                # to virtual machine configuration storage"); after its service restarts, Get-VM
+                # stops listing it and it's found below. Either way it's the same to the user.
+                State = $(if ("$($_.State)" -eq 'OffCritical') { 'FilesMissing' } else { $_.State.ToString() })
                 ProcessorCount = [int]$_.ProcessorCount
                 MemoryStartupMB = [int64]($_.MemoryStartup / 1MB)
                 MemoryAssignedMB = [int64]($_.MemoryAssigned / 1MB)
@@ -393,18 +396,25 @@ public sealed class PowerShellHyperVService : IHyperVService
         # still list the rest. Its disks can't be read, so a disk this VM's disks are based on,
         # which it might share, is kept rather than deleted on a guess.
         $others = @(Get-VM -ErrorAction SilentlyContinue -ErrorVariable unreadVms | Where-Object { $_.Id -ne $vm.Id })
-        if ($unreadVms.Count) {
-            $drives = @(Get-VMHardDiskDrive -VM $vm | ForEach-Object { ([string]$_.Path).ToLowerInvariant() })
-            foreach ($d in $disks) {
-                if ($drives -notcontains $d.ToLowerInvariant()) { $inUse[$d.ToLowerInvariant()] = 'which a VM whose files can''t be found may use' }
-            }
-        }
+        # The same goes for one Get-VM still lists, as OffCritical, right after its drive went:
+        # Hyper-V still gives its disk's path, but the disk can't be read, so nor can its parent.
+        $cantCheck = $unreadVms.Count -gt 0
         foreach ($other in $others) {
-            foreach ($path in @(Get-VMHardDiskDrive -VM $other | Select-Object -ExpandProperty Path)) {
+            foreach ($path in @(Get-VMHardDiskDrive -VM $other -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Path)) {
                 $current = $path
                 while ($current) {
                     $inUse[$current.ToLowerInvariant()] = "which $($other.Name) uses"
-                    $current = (Get-VHD -Path $current -ErrorAction SilentlyContinue).ParentPath
+                    $vhd = Get-VHD -Path $current -ErrorAction SilentlyContinue
+                    if (-not $vhd) { $cantCheck = $true; break }
+                    $current = $vhd.ParentPath
+                }
+            }
+        }
+        if ($cantCheck) {
+            $drives = @(Get-VMHardDiskDrive -VM $vm | ForEach-Object { ([string]$_.Path).ToLowerInvariant() })
+            foreach ($d in $disks) {
+                if ($drives -notcontains $d.ToLowerInvariant() -and -not $inUse.ContainsKey($d.ToLowerInvariant())) {
+                    $inUse[$d.ToLowerInvariant()] = 'which a VM whose files can''t be found may use'
                 }
             }
         }
@@ -468,7 +478,8 @@ public sealed class PowerShellHyperVService : IHyperVService
     /// to WMI's DestroySystem with the VM's Msvm_ComputerSystem, as Hyper-V Manager does. It's
     /// refused if Hyper-V can read the VM after all, since then Delete is the way: that turns it
     /// off, merges its checkpoints and deletes its disks. Hyper-V itself deletes nothing it can't
-    /// reach, so the VM's files, wherever they are, stay.
+    /// reach, so the VM's files, wherever they are, stay. Before Hyper-V's service restarts it
+    /// still lists such a VM, as OffCritical, and Remove-VM is the way then.
     /// </summary>
     internal static string BuildRemoveMissingScript(string vmId)
     {
@@ -480,8 +491,22 @@ public sealed class PowerShellHyperVService : IHyperVService
             $cs = Get-CimInstance -Namespace $ns -ClassName Msvm_ComputerSystem -Filter "Name='$id'"
             if (-not $cs) { throw 'Hyper-V no longer has that virtual machine.' }
             $name = $cs.ElementName
-            # 6, enabled but offline, is how Hyper-V shows a VM whose files are on a drive that's
-            # gone. Anything else, running above all, isn't one to remove this way.
+            # Until its service restarts, Hyper-V still lists a VM whose drive has gone, as
+            # OffCritical. Remove-VM removes it then, and can't reach its files to delete any:
+            # tried in a test VM, its disk and settings files were all still on the drive after.
+            $critical = Get-VM -Id $id -ErrorAction SilentlyContinue
+            if ($critical -and "$($critical.State)" -eq 'OffCritical') {
+                # It stays OffCritical for a while after its drive comes back; by then Remove-VM
+                # could reach its settings files and delete them.
+                # Text, not Join-Path, and no stopping: both throw "Cannot find drive" for the drive
+                # letter of a drive that's unplugged, which is just the case here.
+                $config = ([string]$critical.ConfigurationLocation).TrimEnd('\')
+                if ($config -and (Test-Path -LiteralPath "$config\Virtual Machines\$id.vmcx" -ErrorAction SilentlyContinue)) { throw "Hyper-V can find $name's files again, so it wasn't removed. Use Delete on it once it shows as usual." }
+                Remove-VM -VM $critical -Force
+                return
+            }
+            # After a restart Get-VM can't read it at all, and WMI shows it enabled but offline
+            # (6). Anything else, running above all, isn't one to remove this way.
             if ([int]$cs.EnabledState -ne 6) { throw "Hyper-V doesn't show $name as a VM whose files are missing, so it wasn't removed." }
             $readable = Get-VM -Id $id -ErrorAction SilentlyContinue
             $settings = Get-CimInstance -Namespace $ns -ClassName Msvm_VirtualSystemSettingData -Filter "VirtualSystemIdentifier='$id' AND VirtualSystemType='Microsoft:Hyper-V:System:Realized'"

@@ -77,8 +77,8 @@ public class KeyboardTests
             // StaFact runs on a thread of its own that ends with it.
             vm.HostOnly = true; // the second choice is the one made
 
-            // Forwards, from the field before the group.
-            ((TextBox)window.FindName("DiskBox")).Focus();
+            // Forwards, from the field before the group: Location's Choose Folder button.
+            ((Button)window.FindName("ChooseFolderButton")).Focus();
             Pump();
             Press(window, Key.Tab);
             Assert.True(hostOnly.IsKeyboardFocused, "Tab didn't land on the chosen radio");
@@ -306,4 +306,5 @@ public class KeyboardTests
         }
         finally { window.Close(); }
     }
+
 }
