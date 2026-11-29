@@ -77,8 +77,8 @@ public class KeyboardTests
             // StaFact runs on a thread of its own that ends with it.
             vm.HostOnly = true; // the second choice is the one made
 
-            // Forwards, from the field before the group.
-            ((TextBox)window.FindName("DiskBox")).Focus();
+            // Forwards, from the field before the group: Location's Choose Folder button.
+            ((Button)window.FindName("ChooseFolderButton")).Focus();
             Pump();
             Press(window, Key.Tab);
             Assert.True(hostOnly.IsKeyboardFocused, "Tab didn't land on the chosen radio");
@@ -303,6 +303,44 @@ public class KeyboardTests
             Assert.Contains(agent, vm.Vms);
             // Focus moved to the row that took its place, so Delete can be pressed again.
             Assert.True(checkpoints.IsKeyboardFocusWithin, $"focus left the checkpoint list for {Keyboard.FocusedElement}");
+        }
+        finally { window.Close(); }
+    }
+
+    /// <summary>An empty checkpoint list is a Tab stop, as a native list with no items is; its name
+    /// says why it's empty. Found by the 1.0.1 acceptance test: Tab stayed on the VM row.</summary>
+    [StaFact(Skip = InputTests.SkipReason, SkipUnless = nameof(InputTests.Enabled), SkipType = typeof(InputTests))]
+    public async Task MainWindow_TabReachesAnEmptyCheckpointList_AndShiftTabGoesBack()
+    {
+        TestApp.Ensure();
+        var vm = new MainViewModel(new HyperVManage.Services.DemoHyperVService { Delay = TimeSpan.Zero });
+        await vm.RefreshAsync();
+        var window = new MainWindow(vm, demo: true) { WindowStartupLocation = WindowStartupLocation.Manual, Left = 0, Top = 0 };
+        window.Show();
+        window.Activate();
+        Pump();
+        try
+        {
+            var vms = (ListView)window.FindName("VmList");
+            var none = vm.Vms.Single(v => v.Name == "Win11-RDP");   // the demo VM with no checkpoints
+            vm.Selected = none;
+            await vm.LoadCheckpointsAsync();
+            Pump();
+            Assert.Empty(vm.Checkpoints);
+            ((ListViewItem)vms.ItemContainerGenerator.ContainerFromItem(none)).Focus();
+            Pump();
+
+            Press(window, Key.Tab);
+            var checkpoints = (ListView)window.FindName("CheckpointList");
+            Assert.Same(checkpoints, Keyboard.FocusedElement);
+            Assert.Equal("Checkpoints of Win11-RDP. Win11-RDP has no checkpoints. Ctrl+K makes one.",
+                System.Windows.Automation.AutomationProperties.GetName(checkpoints));
+
+            // Back to the VM row it came from.
+            checkpoints.MoveFocus(new TraversalRequest(FocusNavigationDirection.Previous));
+            Pump();
+            var row = Assert.IsType<ListViewItem>(Keyboard.FocusedElement);
+            Assert.Same(none, row.DataContext);
         }
         finally { window.Close(); }
     }
