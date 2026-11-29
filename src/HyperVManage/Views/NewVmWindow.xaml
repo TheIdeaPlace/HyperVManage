@@ -14,14 +14,14 @@
             <StackPanel>
                 <TextBlock TextWrapping="Wrap" Margin="0,0,0,10" Text="{Binding Intro}"/>
 
-                <Label Content="VM _name:" Target="{Binding ElementName=NameBox}" Padding="0,0,0,2"/>
+                <views:AccessKeyLabel Content="VM _name:" Target="{Binding ElementName=NameBox}" Padding="0,0,0,2"/>
                 <TextBox x:Name="NameBox" AutomationProperties.Name="VM name" Text="{Binding VmName, UpdateSourceTrigger=PropertyChanged}"/>
 
                 <!-- Windows only: Ubuntu's ISO is the script's own download, and it has no editions. -->
                 <StackPanel Visibility="{Binding IsWindows, Converter={StaticResource BoolToVisibility}}">
-                    <Label Content="Windows _ISO:" Target="{Binding ElementName=IsoBox}" Padding="0,8,0,2"/>
+                    <views:AccessKeyLabel Content="Windows _ISO:" Target="{Binding ElementName=IsoBox}" Padding="0,8,0,2"/>
                     <DockPanel>
-                        <Button Content="_Browse…" DockPanel.Dock="Right" Margin="6,0,0,0" Padding="8,0" Click="Browse_Click"/>
+                        <views:AccessKeyButton Content="_Browse…" DockPanel.Dock="Right" Margin="6,0,0,0" Padding="8,0" Click="Browse_Click"/>
                         <!-- Editable, so a path can be typed or pasted; the list holds the ISOs used before,
                              then Browse for an ISO, which opens the file dialog on Enter or a click but not
                              when merely arrowed onto. Text search is off: it would complete a typed path. -->
@@ -46,17 +46,17 @@
                         <Hyperlink x:Name="IsoLinkOther" Click="IsoLink_Click"><Run x:Name="IsoLinkOtherText"/></Hyperlink>
                     </TextBlock>
 
-                    <Label Content="_Edition:" Target="{Binding ElementName=EditionBox}" Padding="0,8,0,2"/>
+                    <views:AccessKeyLabel Content="_Edition:" Target="{Binding ElementName=EditionBox}" Padding="0,8,0,2"/>
                     <!-- Filled with the editions read from the chosen ISO a moment after it's chosen.
                          Editable, so an edition can still be typed before then, or if the ISO can't be read. -->
                     <ComboBox x:Name="EditionBox" AutomationProperties.Name="Edition" IsEditable="True"
                               ItemsSource="{Binding EditionChoices}" Text="{Binding Edition, UpdateSourceTrigger=PropertyChanged}"/>
                 </StackPanel>
 
-                <Label Content="_User name:" Target="{Binding ElementName=UserBox}" Padding="0,8,0,2"/>
+                <views:AccessKeyLabel Content="_User name:" Target="{Binding ElementName=UserBox}" Padding="0,8,0,2"/>
                 <TextBox x:Name="UserBox" AutomationProperties.Name="User name" Text="{Binding UserName, UpdateSourceTrigger=PropertyChanged}"/>
 
-                <Label Content="Pass_word:" Target="{Binding ElementName=PasswordBox}" Padding="0,8,0,2"/>
+                <views:AccessKeyLabel Content="Pass_word:" Target="{Binding ElementName=PasswordBox}" Padding="0,8,0,2"/>
                 <TextBox x:Name="PasswordBox" AutomationProperties.Name="Password" Text="{Binding Password, UpdateSourceTrigger=PropertyChanged}"
                          AutomationProperties.HelpText="Shown as you type. It is saved in Windows Credential Manager so Remote Desktop signs in on its own."/>
 
@@ -67,15 +67,15 @@
                         <ColumnDefinition/>
                     </Grid.ColumnDefinitions>
                     <StackPanel Grid.Column="0" Margin="0,0,6,0">
-                        <Label Content="_Processors:" Target="{Binding ElementName=CpuBox}" Padding="0,0,0,2"/>
+                        <views:AccessKeyLabel Content="_Processors:" Target="{Binding ElementName=CpuBox}" Padding="0,0,0,2"/>
                         <TextBox x:Name="CpuBox" AutomationProperties.Name="Processors" Text="{Binding Processors, UpdateSourceTrigger=PropertyChanged}"/>
                     </StackPanel>
                     <StackPanel Grid.Column="1" Margin="0,0,6,0">
-                        <Label Content="_Memory in GB:" Target="{Binding ElementName=MemoryBox}" Padding="0,0,0,2"/>
+                        <views:AccessKeyLabel Content="_Memory in GB:" Target="{Binding ElementName=MemoryBox}" Padding="0,0,0,2"/>
                         <TextBox x:Name="MemoryBox" AutomationProperties.Name="Memory in GB" Text="{Binding MemoryGB, UpdateSourceTrigger=PropertyChanged}"/>
                     </StackPanel>
                     <StackPanel Grid.Column="2">
-                        <Label Content="_Disk in GB:" Target="{Binding ElementName=DiskBox}" Padding="0,0,0,2"/>
+                        <views:AccessKeyLabel Content="_Disk in GB:" Target="{Binding ElementName=DiskBox}" Padding="0,0,0,2"/>
                         <TextBox x:Name="DiskBox" AutomationProperties.Name="Disk in GB" Text="{Binding DiskGB, UpdateSourceTrigger=PropertyChanged}"
                                  AutomationProperties.HelpText="The disk only takes up the space the VM actually uses."/>
                     </StackPanel>
@@ -83,7 +83,7 @@
 
                 <!-- Where the VM is kept. Empty means Hyper-V's default folders. The sentence under it
                      says where the VM will go, and is the box's description so it's heard there too. -->
-                <Label Content="Loca_tion:" Target="{Binding ElementName=LocationBox}" Padding="0,8,0,2"/>
+                <views:AccessKeyLabel Content="Loca_tion:" Target="{Binding ElementName=LocationBox}" Padding="0,8,0,2"/>
                 <!-- The box first, so Tab reaches it before its button. -->
                 <Grid>
                     <Grid.ColumnDefinitions>
@@ -93,8 +93,8 @@
                     <TextBox x:Name="LocationBox" AutomationProperties.Name="Location"
                              AutomationProperties.HelpText="{Binding LocationDescription}"
                              Text="{Binding Location, UpdateSourceTrigger=PropertyChanged}"/>
-                    <Button x:Name="ChooseFolderButton" Grid.Column="1" Content="Choose _Folder…" Margin="6,0,0,0" Padding="8,0"
-                            Click="ChooseFolder_Click" AutomationProperties.HelpText="Choose the folder to keep the VM in."/>
+                    <views:AccessKeyButton x:Name="ChooseFolderButton" Grid.Column="1" Content="Choose _Folder…" Margin="6,0,0,0" Padding="8,0"
+                            Click="ChooseFolder_Click"/>
                 </Grid>
                 <TextBlock Margin="0,4,0,0" TextWrapping="Wrap" Text="{Binding LocationDescription}"/>
 
@@ -123,8 +123,8 @@
                            Visibility="{Binding HasError, Converter={StaticResource BoolToVisibility}}"/>
 
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
-                    <Button Content="_Create" IsDefault="True" MinWidth="80" Margin="0,0,8,0" Command="{Binding CreateCommand}"/>
-                    <Button Content="Cancel" MinWidth="80" Click="Close_Click"/>
+                    <views:AccessKeyButton Content="_Create" IsDefault="True" MinWidth="80" Margin="0,0,8,0" Command="{Binding CreateCommand}"/>
+                    <views:AccessKeyButton Content="Cancel" MinWidth="80" Click="Close_Click"/>
                 </StackPanel>
             </StackPanel>
         </ScrollViewer>
@@ -132,9 +132,9 @@
         <!-- Progress: the script's own output, line by line -->
         <DockPanel Visibility="{Binding ShowProgress, Converter={StaticResource BoolToVisibility}}">
             <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0">
-                <Button x:Name="CloseButton" Content="C_lose" MinWidth="80" Click="Close_Click"/>
+                <views:AccessKeyButton x:Name="CloseButton" Content="C_lose" MinWidth="80" Click="Close_Click"/>
             </StackPanel>
-            <Label DockPanel.Dock="Top" Content="Pro_gress:" Target="{Binding ElementName=LogBox}" Padding="0,0,0,2"/>
+            <views:AccessKeyLabel DockPanel.Dock="Top" Content="Pro_gress:" Target="{Binding ElementName=LogBox}" Padding="0,0,0,2"/>
             <!-- Filled from code a line at a time (AppendText), not bound: replacing the whole text
                  on every line would throw the caret back to the top while someone reads.
                  The caret must show even though it's read-only: without one, JAWS and NVDA have

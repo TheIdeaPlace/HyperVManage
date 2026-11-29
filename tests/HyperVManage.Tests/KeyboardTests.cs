@@ -307,4 +307,55 @@ public class KeyboardTests
         finally { window.Close(); }
     }
 
+    /// <summary>Escape in the VM list leaves the selection where it is, as a native list does.
+    /// Found by the 1.0.1 acceptance test: it moved to the first VM.</summary>
+    [StaFact(Skip = InputTests.SkipReason, SkipUnless = nameof(InputTests.Enabled), SkipType = typeof(InputTests))]
+    public async Task MainWindow_EscapeInTheVmList_LeavesTheSelectionAlone()
+    {
+        TestApp.Ensure();
+        var vm = new MainViewModel(new HyperVManage.Services.DemoHyperVService { Delay = TimeSpan.Zero });
+        await vm.RefreshAsync();
+        var window = new MainWindow(vm, demo: true) { WindowStartupLocation = WindowStartupLocation.Manual, Left = 0, Top = 0 };
+        window.Show();
+        window.Activate();
+        Pump();
+        try
+        {
+            var vms = (ListView)window.FindName("VmList");
+            var third = vm.Vms[2];
+            vm.Selected = third;
+            Pump();
+            ((ListViewItem)vms.ItemContainerGenerator.ContainerFromItem(third)).Focus();
+            Pump();
+            string? stack = null;
+            vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(MainViewModel.Selected)) stack ??= Environment.StackTrace; };
+
+            // A real Escape is a key and a character, as is Backspace. The list's type-to-find
+            // matched the character against every name: .NET's ICU comparison ignores control
+            // characters, so each name "starts with" it, and the first VM was chosen.
+            foreach (var (key, text) in new[] { (Key.Escape, "\u001b"), (Key.Back, "\b") })
+            {
+                Press(window, key);
+                TextCompositionManager.StartComposition(new TextComposition(InputManager.Current, Keyboard.FocusedElement, text));
+                Pump();
+                Assert.True(ReferenceEquals(third, vm.Selected), $"{key} moved the selection to {vm.Selected?.Name}. Stack:\n{stack}");
+                Assert.Same(third, Assert.IsType<ListViewItem>(Keyboard.FocusedElement).DataContext);
+            }
+
+            // Alt+letter arrives as text with empty Text (its letter in SystemText), and access keys
+            // and the menu are read from the TextInput event that follows. It must still come
+            // from a row: the first version of the fix stopped it, so Alt+W did nothing there.
+            var reachedText = false;
+            window.AddHandler(UIElement.TextInputEvent, new TextCompositionEventHandler((_, _) => reachedText = true));
+            TextCompositionManager.StartComposition(new TextComposition(InputManager.Current, Keyboard.FocusedElement, ""));
+            Pump();
+            Assert.True(reachedText, "An Alt+letter's text event was stopped in the list");
+
+            // A letter still finds a VM by its name, as in a native list.
+            TextCompositionManager.StartComposition(new TextComposition(InputManager.Current, Keyboard.FocusedElement, "T"));
+            Pump();
+            Assert.Equal("Test2", vm.Selected?.Name);
+        }
+        finally { window.Close(); }
+    }
 }

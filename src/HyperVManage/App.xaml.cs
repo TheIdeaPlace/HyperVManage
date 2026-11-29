@@ -37,6 +37,7 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        Helpers.TypeToFind.Install();
 
         // --demo: pretend VMs, no Hyper-V, no administrator rights. For trying the app out and
         // for checking the UI on a machine without Hyper-V.
