@@ -145,16 +145,13 @@
                        IsHitTestVisible="False"/>
 
             <!-- The selected VM's checkpoints, next in Tab order. Its name comes from the view
-                 model, so it says whose they are, and why the list is empty when it is. WPF's list
-                 isn't a Tab stop itself, so Tab lands on its selected row; with no rows that left
-                 nothing to land on, so while it's empty the list is the stop, as a native one is. -->
+                 model, so it says whose they are, and why the list is empty when it is. -->
             <TextBlock Grid.Row="1" Text="{Binding CheckpointsHeading}" Margin="0,10,0,4" FontWeight="SemiBold"/>
             <ListView x:Name="CheckpointList" Grid.Row="2"
                       ItemsSource="{Binding Checkpoints}"
                       SelectedItem="{Binding SelectedCheckpoint, Mode=TwoWay}"
                       SelectionMode="Extended"
                       AutomationProperties.Name="{Binding CheckpointsListName}"
-                      KeyboardNavigation.IsTabStop="{Binding IsCheckpointListEmpty}"
                       PreviewKeyDown="CheckpointList_PreviewKeyDown"
                       KeyDown="List_KeyDown"
                       SelectionChanged="CheckpointList_SelectionChanged"
