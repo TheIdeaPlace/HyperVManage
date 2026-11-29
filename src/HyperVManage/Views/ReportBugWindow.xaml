@@ -46,11 +46,11 @@
         </DockPanel>
 
         <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0">
-            <Button x:Name="OpenIssueButton" Content="_Open Issue" Command="{Binding OpenIssueCommand}" MinWidth="90" Margin="0,0,8,0"
+            <views:AccessKeyButton x:Name="OpenIssueButton" Content="_Open Issue" Command="{Binding OpenIssueCommand}" MinWidth="90" Margin="0,0,8,0"
                     Visibility="Collapsed"/>
-            <Button x:Name="SendButton" Content="Se_nd" Command="{Binding SendCommand}" MinWidth="90" Margin="0,0,8,0"/>
-            <Button x:Name="SendYourselfButton" Content="Send with _GitHub" Command="{Binding SendYourselfCommand}" Padding="8,0" Margin="0,0,8,0"/>
-            <Button x:Name="CloseButton" Content="{Binding CloseText}" IsCancel="True" MinWidth="90"/>
+            <views:AccessKeyButton x:Name="SendButton" Content="Se_nd" Command="{Binding SendCommand}" MinWidth="90" Margin="0,0,8,0"/>
+            <views:AccessKeyButton x:Name="SendYourselfButton" Content="Send with _GitHub" Command="{Binding SendYourselfCommand}" Padding="8,0" Margin="0,0,8,0"/>
+            <views:AccessKeyButton x:Name="CloseButton" Content="{Binding CloseText}" IsCancel="True" MinWidth="90"/>
         </StackPanel>
 
         <TextBlock Grid.Row="3" Text="{Binding StatusText}" TextWrapping="Wrap" Margin="0,8,0,0"/>

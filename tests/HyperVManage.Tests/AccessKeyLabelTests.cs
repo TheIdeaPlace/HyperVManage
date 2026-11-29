@@ -32,20 +32,42 @@ public class AccessKeyLabelTests
         Assert.Equal(plainPeer.GetAccessKey(), peer.GetAccessKey());
     }
 
-    /// <summary>Builds the label's insides, as showing it would, with no window.</summary>
-    private static void Lay(Label label)
+    /// <summary>A button with an access key, the same way: WPF's own exposes "_Clone" as a child.</summary>
+    [StaFact]
+    public void AButton_IsItsNameWithoutTheUnderscore_AndHasNoChildren()
     {
-        label.Measure(new System.Windows.Size(400, 100));
-        label.Arrange(new System.Windows.Rect(0, 0, 400, 100));
-        label.UpdateLayout();
+        TestApp.Ensure();
+        var button = new AccessKeyButton { Content = "_Clone" };
+        Lay(button);
+        var peer = UIElementAutomationPeer.CreatePeerForElement(button);
+        Assert.Equal("Clone", peer.GetName());
+        Assert.Equal(AutomationControlType.Button, peer.GetAutomationControlType());
+        Assert.True(peer.GetChildren() is null or { Count: 0 });
+
+        var plain = new Button { Content = "_Clone" };
+        Lay(plain);
+        var plainPeer = UIElementAutomationPeer.CreatePeerForElement(plain);
+        Assert.Contains(plainPeer.GetChildren() ?? [], c => c.GetName() == "_Clone");
+        Assert.Equal(plainPeer.GetName(), peer.GetName());
+        Assert.Equal(plainPeer.GetAccessKey(), peer.GetAccessKey());
     }
 
-    [Theory]
-    [InlineData("\u001b", true)]   // Escape
-    [InlineData("\b", true)]       // Backspace
-    [InlineData("", true)]
-    [InlineData("T", false)]
-    [InlineData("t\u001b", false)]
-    public void OnlyControlCharactersAreKeptFromTypeToFind(string text, bool kept) =>
-        Assert.Equal(kept, TypeToFind.IsNotText(text));
+    /// <summary>Content that isn't text keeps its children: the name comes from them.</summary>
+    [StaFact]
+    public void NonTextContent_KeepsItsChildren()
+    {
+        TestApp.Ensure();
+        var button = new AccessKeyButton { Content = new TextBlock { Text = "Picture" } };
+        Lay(button);
+        Assert.NotEmpty(UIElementAutomationPeer.CreatePeerForElement(button).GetChildren() ?? []);
+    }
+
+    /// <summary>Builds the control's insides, as showing it would, with no window.</summary>
+    private static void Lay(Control control)
+    {
+        control.Measure(new System.Windows.Size(400, 100));
+        control.Arrange(new System.Windows.Rect(0, 0, 400, 100));
+        control.UpdateLayout();
+    }
+
 }

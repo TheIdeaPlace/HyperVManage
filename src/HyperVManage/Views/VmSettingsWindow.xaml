@@ -30,7 +30,7 @@
                 <StackPanel Visibility="{Binding HasNoExternalSwitch, Converter={StaticResource BoolToVisibility}}" Margin="0,8,0,0">
                     <TextBlock TextWrapping="Wrap"
                                Text="No switch reaches your own network, so other computers can't connect to this VM. Creating one drops this PC's network connection for a few seconds."/>
-                    <Button Content="Create a switch on _your network" HorizontalAlignment="Left" Margin="0,6,0,0" Padding="8,2"
+                    <views:AccessKeyButton Content="Create a switch on _your network" HorizontalAlignment="Left" Margin="0,6,0,0" Padding="8,2"
                             Command="{Binding CreateExternalSwitchCommand}"/>
                 </StackPanel>
             </StackPanel>
@@ -49,8 +49,8 @@
                    Visibility="{Binding HasError, Converter={StaticResource BoolToVisibility}}"/>
 
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
-            <Button Content="Sa_ve" IsDefault="True" MinWidth="80" Margin="0,0,8,0" Command="{Binding SaveCommand}"/>
-            <Button Content="Cancel" IsCancel="True" MinWidth="80"/>
+            <views:AccessKeyButton Content="Sa_ve" IsDefault="True" MinWidth="80" Margin="0,0,8,0" Command="{Binding SaveCommand}"/>
+            <views:AccessKeyButton Content="Cancel" IsCancel="True" MinWidth="80"/>
         </StackPanel>
     </StackPanel>
 </Window>

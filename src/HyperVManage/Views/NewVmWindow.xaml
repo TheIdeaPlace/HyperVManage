@@ -21,7 +21,7 @@
                 <StackPanel Visibility="{Binding IsWindows, Converter={StaticResource BoolToVisibility}}">
                     <views:AccessKeyLabel Content="Windows _ISO:" Target="{Binding ElementName=IsoBox}" Padding="0,8,0,2"/>
                     <DockPanel>
-                        <Button Content="_Browse…" DockPanel.Dock="Right" Margin="6,0,0,0" Padding="8,0" Click="Browse_Click"/>
+                        <views:AccessKeyButton Content="_Browse…" DockPanel.Dock="Right" Margin="6,0,0,0" Padding="8,0" Click="Browse_Click"/>
                         <!-- Editable, so a path can be typed or pasted; the list holds the ISOs used before,
                              then Browse for an ISO, which opens the file dialog on Enter or a click but not
                              when merely arrowed onto. Text search is off: it would complete a typed path. -->
@@ -93,8 +93,8 @@
                     <TextBox x:Name="LocationBox" AutomationProperties.Name="Location"
                              AutomationProperties.HelpText="{Binding LocationDescription}"
                              Text="{Binding Location, UpdateSourceTrigger=PropertyChanged}"/>
-                    <Button x:Name="ChooseFolderButton" Grid.Column="1" Content="Choose _Folder…" Margin="6,0,0,0" Padding="8,0"
-                            Click="ChooseFolder_Click" AutomationProperties.HelpText="Choose the folder to keep the VM in."/>
+                    <views:AccessKeyButton x:Name="ChooseFolderButton" Grid.Column="1" Content="Choose _Folder…" Margin="6,0,0,0" Padding="8,0"
+                            Click="ChooseFolder_Click"/>
                 </Grid>
                 <TextBlock Margin="0,4,0,0" TextWrapping="Wrap" Text="{Binding LocationDescription}"/>
 
@@ -123,8 +123,8 @@
                            Visibility="{Binding HasError, Converter={StaticResource BoolToVisibility}}"/>
 
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
-                    <Button Content="_Create" IsDefault="True" MinWidth="80" Margin="0,0,8,0" Command="{Binding CreateCommand}"/>
-                    <Button Content="Cancel" MinWidth="80" Click="Close_Click"/>
+                    <views:AccessKeyButton Content="_Create" IsDefault="True" MinWidth="80" Margin="0,0,8,0" Command="{Binding CreateCommand}"/>
+                    <views:AccessKeyButton Content="Cancel" MinWidth="80" Click="Close_Click"/>
                 </StackPanel>
             </StackPanel>
         </ScrollViewer>
@@ -132,7 +132,7 @@
         <!-- Progress: the script's own output, line by line -->
         <DockPanel Visibility="{Binding ShowProgress, Converter={StaticResource BoolToVisibility}}">
             <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0">
-                <Button x:Name="CloseButton" Content="C_lose" MinWidth="80" Click="Close_Click"/>
+                <views:AccessKeyButton x:Name="CloseButton" Content="C_lose" MinWidth="80" Click="Close_Click"/>
             </StackPanel>
             <views:AccessKeyLabel DockPanel.Dock="Top" Content="Pro_gress:" Target="{Binding ElementName=LogBox}" Padding="0,0,0,2"/>
             <!-- Filled from code a line at a time (AppendText), not bound: replacing the whole text

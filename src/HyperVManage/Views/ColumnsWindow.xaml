@@ -23,7 +23,7 @@
                      ItemsSource="{Binding Available}" AutomationProperties.Name="Available columns"
                      PreviewKeyDown="AvailableList_PreviewKeyDown"/>
             <StackPanel Grid.Column="1" Grid.Row="1" Margin="8,0" VerticalAlignment="Top">
-                <Button Content="_Add" Padding="8,2" Click="Add_Click"/>
+                <views:AccessKeyButton Content="_Add" Padding="8,2" Click="Add_Click"/>
             </StackPanel>
 
             <views:AccessKeyLabel Grid.Column="2" Content="S_hown columns:" Target="{Binding ElementName=ShownList}" Padding="0,0,0,4"/>
@@ -31,15 +31,15 @@
                      ItemsSource="{Binding Shown}" AutomationProperties.Name="Shown columns"
                      PreviewKeyDown="ShownList_PreviewKeyDown"/>
             <StackPanel Grid.Column="3" Grid.Row="1" Margin="8,0,0,0">
-                <Button Content="_Remove" Margin="0,0,0,4" Padding="8,2" Click="Remove_Click"/>
-                <Button Content="Move _Up" Margin="0,0,0,4" Padding="8,2" Click="MoveUp_Click"/>
-                <Button Content="Move _Down" Margin="0,0,0,4" Padding="8,2" Click="MoveDown_Click"/>
-                <Button Content="Move to _Top" Margin="0,0,0,4" Padding="8,2" Click="MoveTop_Click"/>
-                <Button Content="Move to _Bottom" Margin="0,0,0,4" Padding="8,2" Click="MoveBottom_Click"/>
+                <views:AccessKeyButton Content="_Remove" Margin="0,0,0,4" Padding="8,2" Click="Remove_Click"/>
+                <views:AccessKeyButton Content="Move _Up" Margin="0,0,0,4" Padding="8,2" Click="MoveUp_Click"/>
+                <views:AccessKeyButton Content="Move _Down" Margin="0,0,0,4" Padding="8,2" Click="MoveDown_Click"/>
+                <views:AccessKeyButton Content="Move to _Top" Margin="0,0,0,4" Padding="8,2" Click="MoveTop_Click"/>
+                <views:AccessKeyButton Content="Move to _Bottom" Margin="0,0,0,4" Padding="8,2" Click="MoveBottom_Click"/>
             </StackPanel>
         </Grid>
 
-        <Button Content="R_eset to Default" HorizontalAlignment="Left" Margin="0,8,0,0" Padding="8,2" Click="Reset_Click"/>
+        <views:AccessKeyButton Content="R_eset to Default" HorizontalAlignment="Left" Margin="0,8,0,0" Padding="8,2" Click="Reset_Click"/>
         <CheckBox Content="_Speak column names" Margin="0,10,0,0" IsChecked="{Binding SpeakNames}"/>
 
         <!-- Read-only, but with a caret, so JAWS and NVDA can read it a word at a time. Changes to it
@@ -49,8 +49,8 @@
                  TextWrapping="Wrap" Text="{Binding Preview, Mode=OneWay}"/>
 
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
-            <Button Content="OK" IsDefault="True" MinWidth="80" Margin="0,0,8,0" Click="Ok_Click"/>
-            <Button Content="Cancel" IsCancel="True" MinWidth="80"/>
+            <views:AccessKeyButton Content="OK" IsDefault="True" MinWidth="80" Margin="0,0,8,0" Click="Ok_Click"/>
+            <views:AccessKeyButton Content="Cancel" IsCancel="True" MinWidth="80"/>
         </StackPanel>
     </StackPanel>
 </Window>
