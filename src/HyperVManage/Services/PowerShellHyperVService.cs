@@ -396,18 +396,25 @@ public sealed class PowerShellHyperVService : IHyperVService
         # still list the rest. Its disks can't be read, so a disk this VM's disks are based on,
         # which it might share, is kept rather than deleted on a guess.
         $others = @(Get-VM -ErrorAction SilentlyContinue -ErrorVariable unreadVms | Where-Object { $_.Id -ne $vm.Id })
-        if ($unreadVms.Count) {
-            $drives = @(Get-VMHardDiskDrive -VM $vm | ForEach-Object { ([string]$_.Path).ToLowerInvariant() })
-            foreach ($d in $disks) {
-                if ($drives -notcontains $d.ToLowerInvariant()) { $inUse[$d.ToLowerInvariant()] = 'which a VM whose files can''t be found may use' }
-            }
-        }
+        # The same goes for one Get-VM still lists, as OffCritical, right after its drive went:
+        # Hyper-V still gives its disk's path, but the disk can't be read, so nor can its parent.
+        $cantCheck = $unreadVms.Count -gt 0
         foreach ($other in $others) {
-            foreach ($path in @(Get-VMHardDiskDrive -VM $other | Select-Object -ExpandProperty Path)) {
+            foreach ($path in @(Get-VMHardDiskDrive -VM $other -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Path)) {
                 $current = $path
                 while ($current) {
                     $inUse[$current.ToLowerInvariant()] = "which $($other.Name) uses"
-                    $current = (Get-VHD -Path $current -ErrorAction SilentlyContinue).ParentPath
+                    $vhd = Get-VHD -Path $current -ErrorAction SilentlyContinue
+                    if (-not $vhd) { $cantCheck = $true; break }
+                    $current = $vhd.ParentPath
+                }
+            }
+        }
+        if ($cantCheck) {
+            $drives = @(Get-VMHardDiskDrive -VM $vm | ForEach-Object { ([string]$_.Path).ToLowerInvariant() })
+            foreach ($d in $disks) {
+                if ($drives -notcontains $d.ToLowerInvariant() -and -not $inUse.ContainsKey($d.ToLowerInvariant())) {
+                    $inUse[$d.ToLowerInvariant()] = 'which a VM whose files can''t be found may use'
                 }
             }
         }
@@ -489,6 +496,10 @@ public sealed class PowerShellHyperVService : IHyperVService
             # tried in a test VM, its disk and settings files were all still on the drive after.
             $critical = Get-VM -Id $id -ErrorAction SilentlyContinue
             if ($critical -and "$($critical.State)" -eq 'OffCritical') {
+                # It stays OffCritical for a while after its drive comes back; by then Remove-VM
+                # could reach its settings files and delete them.
+                $config = [string]$critical.ConfigurationLocation
+                if ($config -and (Test-Path -LiteralPath (Join-Path $config "Virtual Machines\$id.vmcx"))) { throw "Hyper-V can find $name's files again, so it wasn't removed. Use Delete on it once it shows as usual." }
                 Remove-VM -VM $critical -Force
                 return
             }
