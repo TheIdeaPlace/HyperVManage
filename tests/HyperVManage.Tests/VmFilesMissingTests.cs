@@ -236,6 +236,14 @@ public class VmFilesMissingTests
         var said = await PowerShellRunner.RunAsync(RemoveStubs(readable: true, critical: true, settings: true, enabledState: 3) + PowerShellHyperVService.BuildRemoveMissingScript(LostId), Ct);
         Assert.Contains("called Remove-VM on toybox", said);
         Assert.DoesNotContain("DestroySystem", said);
+
+        // As it really is: its folder is on a drive letter that no longer exists. Join-Path and
+        // Test-Path under Stop both throw "Cannot find drive" for that; the test VM showed it.
+        var gone = Enumerable.Range('D', 23).Select(c => (char)c)
+            .First(c => !DriveInfo.GetDrives().Any(d => char.ToUpperInvariant(d.Name[0]) == c));
+        said = await PowerShellRunner.RunAsync(RemoveStubs(readable: true, critical: true, settings: true, enabledState: 3,
+            configFolder: $@"{gone}:\VMs\toybox") + PowerShellHyperVService.BuildRemoveMissingScript(LostId), Ct);
+        Assert.Contains("called Remove-VM on toybox", said);
     }
 
     /// <summary>It stays OffCritical for a while after its drive comes back, when Remove-VM could

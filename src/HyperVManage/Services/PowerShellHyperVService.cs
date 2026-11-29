@@ -498,8 +498,10 @@ public sealed class PowerShellHyperVService : IHyperVService
             if ($critical -and "$($critical.State)" -eq 'OffCritical') {
                 # It stays OffCritical for a while after its drive comes back; by then Remove-VM
                 # could reach its settings files and delete them.
-                $config = [string]$critical.ConfigurationLocation
-                if ($config -and (Test-Path -LiteralPath (Join-Path $config "Virtual Machines\$id.vmcx"))) { throw "Hyper-V can find $name's files again, so it wasn't removed. Use Delete on it once it shows as usual." }
+                # Text, not Join-Path, and no stopping: both throw "Cannot find drive" for the drive
+                # letter of a drive that's unplugged, which is just the case here.
+                $config = ([string]$critical.ConfigurationLocation).TrimEnd('\')
+                if ($config -and (Test-Path -LiteralPath "$config\Virtual Machines\$id.vmcx" -ErrorAction SilentlyContinue)) { throw "Hyper-V can find $name's files again, so it wasn't removed. Use Delete on it once it shows as usual." }
                 Remove-VM -VM $critical -Force
                 return
             }
