@@ -1,7 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
-using System.Windows.Threading;
 using HyperVManage.Helpers;
 using HyperVManage.Models;
 using HyperVManage.Services;
@@ -64,24 +63,12 @@ public partial class MainWindow : Window
         vm.ConfirmDeleteCheckpoints = (v, going, withLater) => ConfirmWindow.Ask(this,
             MainViewModel.DeleteCheckpointsQuestion(v, going, withLater),
             going.Count == 1 ? "Delete checkpoint" : "Delete checkpoints", warning: true);
-        vm.CheckpointSelectionReplaced += () =>
-        {
-            if (IsActive && (CheckpointList.IsKeyboardFocusWithin || Keyboard.FocusedElement is null || ReferenceEquals(Keyboard.FocusedElement, this)))
-                FocusSelectedCheckpoint();
-        };
-        // Someone who tabbed to the list while it was being read is on the list itself; move them
-        // onto the first row when it arrives, so it's read. Nobody else is moved.
-        vm.CheckpointsArrived += () =>
-        {
-            if (IsActive && CheckpointList.IsKeyboardFocused) FocusSelectedCheckpoint();
-        };
+        // When rows change under someone in a list, the list puts them on the selected row; see
+        // NativeListView for who is moved and who isn't.
+        vm.CheckpointSelectionReplaced += CheckpointList.RefocusIfFocusWasHere;
+        vm.CheckpointsArrived += CheckpointList.RefocusIfOnTheList;
         vm.ConfirmDelete = AskDelete;
-        vm.SelectionReplaced += () =>
-        {
-            // Only if focus was in the list (on the row that just went) or nowhere at all.
-            if (IsActive && (VmList.IsKeyboardFocusWithin || Keyboard.FocusedElement is null || ReferenceEquals(Keyboard.FocusedElement, this)))
-                FocusSelectedRow();
-        };
+        vm.SelectionReplaced += VmList.RefocusIfFocusWasHere;
         vm.OpenSettings = ShowSettings;
         vm.OpenNewVm = () => ShowNewVm(ubuntu: false);
         vm.OpenNewUbuntuVm = () => ShowNewVm(ubuntu: true);
@@ -151,33 +138,9 @@ public partial class MainWindow : Window
         window.Show();
     }
 
-    /// <summary>Puts keyboard focus on the selected row itself, not just the list, so arrowing
+    /// <summary>Puts keyboard focus on the selected VM's row itself, not just the list, so arrowing
     /// starts from there and a screen reader reads the VM.</summary>
-    private void FocusSelectedRow()
-    {
-        if (_vm.Selected is null) { VmList.Focus(); return; }
-        VmList.ScrollIntoView(_vm.Selected);
-        Dispatcher.BeginInvoke(() =>
-        {
-            if (VmList.ItemContainerGenerator.ContainerFromItem(_vm.Selected) is ListViewItem row) row.Focus();
-            else VmList.Focus();
-        }, DispatcherPriority.Input);
-    }
-
-    /// <summary>
-    /// An arrow or paging key a list can't act on, such as Up with no VMs, when focus is on the
-    /// empty list itself, is moved on by WPF to the nearest control that way: the menu bar above,
-    /// or the other list. Any Windows list keeps them. Taken as the key bubbles up: the list has
-    /// already marked every key it acted on as handled, and WPF moves focus only once the key is
-    /// through.
-    /// </summary>
-    private void List_KeyDown(object sender, KeyEventArgs e)
-    {
-        if (e.Handled) return;
-        if (e.Key is not (Key.Up or Key.Down or Key.Left or Key.Right or Key.Home or Key.End or Key.PageUp or Key.PageDown)) return;
-        if ((Keyboard.Modifiers & ModifierKeys.Alt) != 0) return;
-        e.Handled = true;
-    }
+    private void FocusSelectedRow() => VmList.FocusSelectedItem();
 
     private void VmList_PreviewKeyDown(object sender, KeyEventArgs e)
     {
@@ -194,18 +157,6 @@ public partial class MainWindow : Window
             _vm.DeleteCommand.Execute(null);
             e.Handled = true;
         }
-    }
-
-    /// <summary>Like <see cref="FocusSelectedRow"/>, for the checkpoint list.</summary>
-    private void FocusSelectedCheckpoint()
-    {
-        if (_vm.SelectedCheckpoint is not { } selected) { CheckpointList.Focus(); return; }
-        CheckpointList.ScrollIntoView(selected);
-        Dispatcher.BeginInvoke(() =>
-        {
-            if (CheckpointList.ItemContainerGenerator.ContainerFromItem(selected) is ListViewItem row) row.Focus();
-            else CheckpointList.Focus();
-        }, DispatcherPriority.Input);
     }
 
     private void CheckpointList_PreviewKeyDown(object sender, KeyEventArgs e)
@@ -238,14 +189,6 @@ public partial class MainWindow : Window
 
     private void CheckpointList_SelectionChanged(object sender, SelectionChangedEventArgs e) =>
         _vm.SelectedCheckpoints = CheckpointList.SelectedItems.Cast<CheckpointRow>().ToList();
-
-    /// <summary>Tabbing to the list lands on the list itself the first time, or after its rows
-    /// were replaced by another VM's: move on to the selected row, so a screen reader reads it
-    /// and arrowing starts there.</summary>
-    private void CheckpointList_GotKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
-    {
-        if (ReferenceEquals(e.NewFocus, CheckpointList) && _vm.SelectedCheckpoint is not null) FocusSelectedCheckpoint();
-    }
 
     private void CheckpointRow_MouseDoubleClick(object sender, MouseButtonEventArgs e)
     {
