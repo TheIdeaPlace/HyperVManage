@@ -60,7 +60,7 @@ jobs:
       # tests that need administrator rights skip themselves.
       - name: Test
         shell: pwsh
-        run: dotnet test tests/HyperVManage.Tests -c Release
+        run: dotnet test --project tests/HyperVManage.Tests -c Release
 
       # MSBuild reads the Version environment variable as the property, so the tag's version is
       # what About, the updater and the installer all see.

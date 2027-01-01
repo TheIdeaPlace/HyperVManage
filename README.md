@@ -380,7 +380,7 @@ embedded copy byte for byte. Only the copies handed out are signed.
 Tests:
 
 ```bat
-dotnet test tests\HyperVManage.Tests
+dotnet test --project tests\HyperVManage.Tests
 ```
 
 Two tests press real keys at a real window: one checks that the arrow keys move between the
