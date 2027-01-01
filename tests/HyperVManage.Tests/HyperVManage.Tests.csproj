@@ -20,4 +20,12 @@
     <ProjectReference Include="..\..\src\HyperVManage\HyperVManage.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Each StaFact test leaves a finished UI thread behind. As the process exits, WPF waits 300 ms
+         on every one of them, which passes the 10 seconds xunit.v3 4 allows and fails a run whose
+         tests all passed. This tells WPF not to wait. Only the tests need it: the app has one UI
+         thread. -->
+    <RuntimeHostConfigurationOption Include="Switch.MS.Internal.DoNotInvokeInWeakEventTableShutdownListener" Value="true" />
+  </ItemGroup>
+
 </Project>
