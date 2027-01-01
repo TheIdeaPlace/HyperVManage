@@ -449,10 +449,10 @@ public class LocationTests
     }
 
     [Fact]
-    public void TheDemo_PutsAVmGivenALocationInAFolderOfItsOwn()
+    public async Task TheDemo_PutsAVmGivenALocationInAFolderOfItsOwn()
     {
         var demo = new DemoHyperVService();
-        var vms = demo.GetVmsAsync(TestContext.Current.CancellationToken).Result;
+        var vms = await demo.GetVmsAsync(TestContext.Current.CancellationToken);
         var agent = vms.Single(v => v.Name == "Build Agent");
         Assert.Equal(@"D:\Hyper-V\Build Agent", agent.Location);
         Assert.Equal([@"D:\Hyper-V\Build Agent\Virtual Hard Disks\Build Agent.vhdx"], agent.DiskPaths);

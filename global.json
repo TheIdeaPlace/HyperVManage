@@ -1,0 +1,10 @@
+{
+  "//": [
+    "Runs `dotnet test` in Microsoft.Testing.Platform mode. xunit.v3 4.x needs it: its test",
+    "platform refuses to run under VSTest on the .NET 10 SDK. Pass the project with --project.",
+    "No sdk section on purpose, so any .NET 10 SDK can build."
+  ],
+  "test": {
+    "runner": "Microsoft.Testing.Platform"
+  }
+}
